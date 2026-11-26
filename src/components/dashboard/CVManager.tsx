@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 interface CVProfile {
   resume_url: string | null;
   resume_storage_path?: string | null;
+  resume_display_url?: string | null;
   city?: string | null;
   job_title?: string | null;
   sectors?: string[];
@@ -71,6 +72,7 @@ export default function CVManager() {
           phone: profile?.phone ?? null,
           bio: profile?.bio ?? null,
           resumeUrl: profile?.resume_url ?? null,
+          hasResumeFile: Boolean(profile?.resume_storage_path),
           experiences: profile?.experiences ?? [],
           educations: profile?.educations ?? [],
           certifications: profile?.certifications ?? [],
@@ -116,7 +118,9 @@ export default function CVManager() {
   }
 
   const hasStoredCv = Boolean(profile?.resume_storage_path);
-  const hasCv = Boolean(profile?.resume_url);
+  const hasCv = hasStoredCv || Boolean(profile?.resume_url);
+  // Le fichier privé est servi par une URL signée calculée à chaque lecture.
+  const resumeHref = profile?.resume_display_url ?? profile?.resume_url ?? null;
 
   return (
     <div className="space-y-5">
@@ -154,7 +158,7 @@ export default function CVManager() {
           <div className="flex flex-wrap items-center gap-2">
             {hasCv ? (
               <a
-                href={profile?.resume_url ?? '#'}
+                href={resumeHref ?? '#'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-bold text-white shadow-lg shadow-primary/20 transition-all hover:brightness-110"

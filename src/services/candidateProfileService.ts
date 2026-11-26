@@ -106,9 +106,15 @@ export interface CandidateProfile {
   skills: string[];
   contract_types: string[];
   bio: string | null;
+  /** Lien CV saisi par le candidat (jamais une URL signée). */
   resume_url: string | null;
   /** Chemin du CV importé dans le bucket privé (jamais exposé publiquement). */
   resume_storage_path: string | null;
+  /**
+   * URL signée fraîche calculée pour l'affichage (jamais persistée).
+   * Toujours utiliser `withFreshResumeUrl` avant de renvoyer un profil.
+   */
+  resume_display_url?: string | null;
   experiences: CandidateExperience[];
   educations: CandidateEducation[];
   certifications: string[];
@@ -327,6 +333,7 @@ function rowToProfile(row: any): CandidateProfile {
     bio: row.bio ?? null,
     resume_url: row.resume_url ?? null,
     resume_storage_path: text(row.resume_storage_path, MAX_RESUME_STORAGE_PATH),
+    resume_display_url: null,
     experiences: normalizeExperiences(row.experiences),
     educations: normalizeEducations(row.educations),
     certifications: normalizeTextList(
@@ -557,13 +564,16 @@ export class CandidateProfileService {
   }
 
   /**
-   * Régénère une URL signée fraîche (7 jours) pour un CV stocké dans le bucket
-   * privé. Retourne le profil inchangé si aucun CV importé ou hors Supabase.
+   * Calcule une URL signée fraîche (7 jours) pour un CV stocké dans le bucket
+   * privé et la place dans `resume_display_url`. L'URL n'est jamais persistée :
+   * `resume_url` reste le lien externe du candidat, donc rien n'expire en base.
    */
   static async withFreshResumeUrl(
     profile: CandidateProfile | null,
   ): Promise<CandidateProfile | null> {
-    if (!profile?.resume_storage_path) return profile;
+    if (!profile?.resume_storage_path) {
+      return profile ? { ...profile, resume_display_url: null } : profile;
+    }
     if (!isSupabaseConfigured()) return profile;
     const supabase = getSupabaseClient();
     if (!supabase) return profile;
@@ -571,6 +581,13 @@ export class CandidateProfileService {
       .from('candidate-cvs')
       .createSignedUrl(profile.resume_storage_path, 60 * 60 * 24 * 7);
     if (error || !data?.signedUrl) return profile;
-    return { ...profile, resume_url: data.signedUrl };
+    return { ...profile, resume_display_url: data.signedUrl };
+  }
+
+  /** Vrai si le candidat possède un CV (fichier importé ou lien externe). */
+  static hasResume(
+    profile: Pick<CandidateProfile, 'resume_url' | 'resume_storage_path'> | null,
+  ): boolean {
+    return Boolean(profile?.resume_storage_path || profile?.resume_url);
   }
 }

@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 interface OverviewProfile {
   resume_url: string | null;
   resume_storage_path?: string | null;
+  resume_display_url?: string | null;
   city?: string | null;
   job_title?: string | null;
   sectors?: string[];
@@ -108,6 +109,7 @@ export default function CandidateOverview({ welcome = false }: { welcome?: boole
           phone: profile?.phone ?? null,
           bio: profile?.bio ?? null,
           resumeUrl: profile?.resume_url ?? null,
+          hasResumeFile: Boolean(profile?.resume_storage_path),
           experiences: profile?.experiences ?? [],
           educations: profile?.educations ?? [],
           certifications: profile?.certifications ?? [],
@@ -121,8 +123,8 @@ export default function CandidateOverview({ welcome = false }: { welcome?: boole
   const stats = useMemo(() => computeApplicationStats(applications), [applications]);
   const confirmed =
     stats.sent + stats.responses + stats.closed + stats.rejected + stats.hired;
-  const hasCv = Boolean(profile?.resume_url);
   const hasStoredCv = Boolean(profile?.resume_storage_path);
+  const hasCv = hasStoredCv || Boolean(profile?.resume_url);
   const recent = applications.slice(0, 3);
   const displayName = user?.name || user?.email || '';
 

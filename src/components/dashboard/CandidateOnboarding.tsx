@@ -1,10 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import CVImportCard from './CVImportCard';
 
 const DISMISS_KEY = 'te_cv_onboarding_dismissed';
+
+/** Le report est stocké côté navigateur uniquement (aucune collecte serveur). */
+function readDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function subscribeNever(): () => void {
+  return () => {};
+}
 
 interface CandidateOnboardingProps {
   hasCv: boolean;
@@ -21,19 +34,13 @@ export default function CandidateOnboarding({
   welcome = false,
   onUploaded,
 }: CandidateOnboardingProps) {
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedNow, setDismissedNow] = useState(false);
   const [showImport, setShowImport] = useState(false);
-
-  useEffect(() => {
-    try {
-      setDismissed(window.localStorage.getItem(DISMISS_KEY) === '1');
-    } catch {
-      setDismissed(false);
-    }
-  }, []);
+  const storedDismissed = useSyncExternalStore(subscribeNever, readDismissed, () => false);
+  const dismissed = dismissedNow || storedDismissed;
 
   function dismiss() {
-    setDismissed(true);
+    setDismissedNow(true);
     try {
       window.localStorage.setItem(DISMISS_KEY, '1');
     } catch {

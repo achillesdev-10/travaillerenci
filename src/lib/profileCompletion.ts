@@ -20,6 +20,8 @@ export interface CompletionInput {
   phone?: string | null;
   bio?: string | null;
   resumeUrl?: string | null;
+  /** CV importé dans le stockage privé (aucune URL publique nécessaire). */
+  hasResumeFile?: boolean | null;
   /** Sections enrichies (optionnelles, comptées seulement en mode extended). */
   experiences?: unknown[] | null;
   educations?: unknown[] | null;
@@ -81,7 +83,11 @@ export function computeProfileCompletion(
     { key: 'contract_types', label: 'Type de contrat recherché', done: hasItems(data.contractTypes) },
     { key: 'phone', label: 'Téléphone WhatsApp', done: hasText(data.phone) },
     { key: 'bio', label: 'Présentation', done: hasText(data.bio) },
-    { key: 'resume_url', label: 'CV (lien)', done: hasText(data.resumeUrl) },
+    {
+      key: 'resume_url',
+      label: 'CV',
+      done: hasText(data.resumeUrl) || Boolean(data.hasResumeFile),
+    },
   ];
 
   if (options.extended) {

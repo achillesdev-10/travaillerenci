@@ -41,6 +41,8 @@ interface ApplyPanelProps {
 
 interface ProfileResume {
   resume_url: string | null;
+  /** URL signée calculée pour un CV importé (jamais persistée). */
+  resume_display_url?: string | null;
 }
 
 export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPanelProps) {
@@ -63,6 +65,9 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
   const offerOpen = isOfferOpen(job);
   const externalUrl = normalizeHttpUrl(job.apply_link, 2000);
   const applyEmail = normalizeApplyEmail(job.apply_email);
+  const resumeHref =
+    normalizeResumeUrl(profile?.resume_display_url) ??
+    normalizeResumeUrl(profile?.resume_url);
   const availableMethod = resolveApplyMethod(job, preferredMethod);
   const nextPath = buildApplyReturnPath(job.id);
 
@@ -418,7 +423,7 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                       </a>
                     ) : null}
                     <Link
-                      href="/dashboard/candidate#candidatures"
+                      href="/dashboard/candidate/applications"
                       className="inline-flex flex-1 items-center justify-center rounded-xl border border-line px-4 py-3 text-sm font-bold text-black transition-colors hover:border-primary/40 hover:text-primary dark:border-slate-700 dark:text-white"
                     >
                       Voir mon carnet
@@ -482,25 +487,25 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                       <p className="mt-1 text-xs text-black/60 dark:text-white/70">
                         Chargement du profil…
                       </p>
-                    ) : normalizeResumeUrl(profile?.resume_url) ? (
+                    ) : resumeHref ? (
                       <a
-                        href={normalizeResumeUrl(profile?.resume_url) ?? '#'}
+                        href={resumeHref}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="mt-1 inline-block break-all text-xs font-semibold text-primary hover:underline"
                       >
-                        {normalizeResumeUrl(profile?.resume_url)}
+                        {resumeHref}
                       </a>
                     ) : (
                       <p className="mt-1 text-xs text-black/60 dark:text-white/70">
                         Aucun CV associé.{' '}
                         <Link
-                          href="/dashboard/candidate#profil"
+                          href="/dashboard/candidate/cv"
                           className="font-semibold text-primary hover:underline"
                         >
-                          Ajoutez votre lien CV
+                          Ajoutez votre CV
                         </Link>{' '}
-                        depuis votre profil.
+                        depuis votre espace candidat.
                       </p>
                     )}
                   </div>

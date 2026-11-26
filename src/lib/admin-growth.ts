@@ -196,12 +196,13 @@ function growthFromSqlite(): AdminGrowthStats {
         phone: (row.phone as string) || null,
         bio: (row.bio as string) || null,
         resumeUrl: (row.resume_url as string) || null,
+        hasResumeFile: Boolean(row.resume_storage_path),
       }).percent;
       if (done >= PROFILE_COMPLETE_THRESHOLD) {
         completedProfiles++;
         if (String(row.updated_at || "") >= weekAgo) profilesCompletedThisWeek++;
       }
-      if (row.resume_url) totalResumes++;
+      if (row.resume_url || row.resume_storage_path) totalResumes++;
     }
 
     const alertRows = safeAll(db, "alerts", "SELECT active FROM alerts");
@@ -331,7 +332,7 @@ async function growthFromSupabase(): Promise<AdminGrowthStats> {
       supabase
         .from("candidate_profiles")
         .select(
-          "user_id,city,diploma,sectors,job_title,experience_level,skills,contract_types,phone,bio,resume_url,updated_at",
+          "user_id,city,diploma,sectors,job_title,experience_level,skills,contract_types,phone,bio,resume_url,resume_storage_path,updated_at",
         ),
       supabase
         .from("alerts")
@@ -362,7 +363,18 @@ async function growthFromSupabase(): Promise<AdminGrowthStats> {
       visitRows = (fallback.data || []) as Array<{ source?: string | null; path?: string | null }>;
     }
 
-    const profiles = (profilesRes.data || []) as any[];
+    // Colonne `resume_storage_path` absente (migration 0039 non appliquée)
+    // → repli sur l'ancienne sélection, sans casser les statistiques.
+    let profiles = (profilesRes.error ? [] : profilesRes.data || []) as any[];
+    if (profilesRes.error) {
+      const fallback = await supabase
+        .from("candidate_profiles")
+        .select(
+          "user_id,city,diploma,sectors,job_title,experience_level,skills,contract_types,phone,bio,resume_url,updated_at",
+        );
+      profiles = (fallback.data || []) as any[];
+    }
+
     const totalUsers = numberFromUnknown(usersCountRes.count);
     const newUsersThisWeek = numberFromUnknown(newUsersCountRes.count);
 
@@ -384,12 +396,13 @@ async function growthFromSupabase(): Promise<AdminGrowthStats> {
         phone: row.phone || null,
         bio: row.bio || null,
         resumeUrl: row.resume_url || null,
+        hasResumeFile: Boolean(row.resume_storage_path),
       }).percent;
       if (percent >= PROFILE_COMPLETE_THRESHOLD) {
         completedProfiles++;
         if ((row.updated_at || "") >= weekAgo) profilesCompletedThisWeek++;
       }
-      if (row.resume_url) totalResumes++;
+      if (row.resume_url || row.resume_storage_path) totalResumes++;
     }
 
     const saves = (savesRes.data || []) as Array<{ item_id: string }>;

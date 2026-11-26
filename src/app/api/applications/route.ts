@@ -209,7 +209,10 @@ export function createApplicationsHandlers(overrides: Partial<ApplicationsDeps> 
         // Le CV est optionnel : une panne du profil ne doit pas bloquer le carnet.
         try {
           const profile = await deps.getProfile(session.userId);
-          resumeUrl = normalizeResumeUrl(profile?.resume_url);
+          // CV importé : URL signée calculée par le service ; sinon lien externe.
+          resumeUrl =
+            normalizeResumeUrl(profile?.resume_display_url) ??
+            normalizeResumeUrl(profile?.resume_url);
         } catch {
           resumeUrl = null;
         }

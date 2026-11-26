@@ -9,7 +9,6 @@ export const runtime = 'nodejs';
 
 const BUCKET = 'candidate-cvs';
 const MAX_SIZE = 5 * 1024 * 1024;
-const SIGNED_URL_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 const MIME_BY_EXT: Record<string, string> = {
   pdf: 'application/pdf',
@@ -67,7 +66,8 @@ async function uploadToBucket(
 
 /**
  * POST /api/cv/upload — import d'un CV PDF/DOC/DOCX (5 Mo max) dans un bucket
- * privé. Retourne une URL signée de 7 jours, jamais l'URL publique du fichier.
+ * privé. Retourne une URL signée de 7 jours (calculée, jamais persistée),
+ * jamais l'URL publique du fichier.
  */
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -154,12 +154,9 @@ export async function POST(request: Request) {
     await supabase.storage.from(BUCKET).remove([previous.resume_storage_path]);
   }
 
-  const { data: signed } = await supabase.storage
-    .from(BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
-
+  // On ne persiste JAMAIS d'URL signée : `resume_url` reste le lien externe
+  // éventuel du candidat, l'URL du fichier est régénérée à chaque lecture.
   const profile = await CandidateProfileService.upsert(user.id, {
-    resume_url: signed?.signedUrl ?? null,
     resume_storage_path: path,
   });
 
@@ -202,10 +199,14 @@ export async function DELETE() {
     }
   }
 
-  const profile = await CandidateProfileService.upsert(user.id, {
-    resume_url: null,
-    resume_storage_path: null,
-  });
+  // Supprimer le fichier ne doit pas effacer le lien externe saisi par le
+  // candidat, et inversement.
+  const profile = await CandidateProfileService.upsert(
+    user.id,
+    existing?.resume_storage_path
+      ? { resume_storage_path: null }
+      : { resume_url: null, resume_storage_path: null },
+  );
 
   if (!profile) {
     return NextResponse.json(

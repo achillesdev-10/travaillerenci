@@ -66,7 +66,16 @@ const partial = computeProfileCompletion({
 });
 const expected = Math.round((4 / full.total) * 100);
 assertEqual(partial.percent, expected, '4 critères sur le total');
-assert(partial.missingLabels.includes('CV (lien)'), 'CV listé comme manquant');
+assert(partial.missingLabels.includes('CV'), 'CV listé comme manquant');
+assert(
+  !computeProfileCompletion({ hasResumeFile: true }).missingLabels.includes('CV'),
+  'CV importé (sans lien) compte comme renseigné',
+);
+assertEqual(
+  computeProfileCompletion({ resumeUrl: 'https://exemple.ci/cv.pdf' }).done,
+  computeProfileCompletion({ hasResumeFile: true }).done,
+  'lien externe et fichier importé sont équivalents pour la complétion',
+);
 assert(!partial.missingLabels.includes('Ville'), 'Ville non manquante');
 
 // ---- 4. Valeurs vides / espaces ----

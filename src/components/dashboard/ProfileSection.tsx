@@ -40,6 +40,7 @@ interface Profile {
   contract_types: string[];
   bio: string | null;
   resume_url: string | null;
+  resume_storage_path: string | null;
   experiences: ExperienceItem[];
   educations: EducationItem[];
   certifications: string[];
@@ -58,6 +59,7 @@ const INITIAL: Profile = {
   contract_types: [],
   bio: null,
   resume_url: null,
+  resume_storage_path: null,
   experiences: [],
   educations: [],
   certifications: [],
@@ -136,6 +138,7 @@ export default function ProfileSection() {
             contract_types: Array.isArray(data.profile.contract_types) ? data.profile.contract_types : [],
             bio: data.profile.bio || null,
             resume_url: data.profile.resume_url || null,
+            resume_storage_path: data.profile.resume_storage_path || null,
             experiences: toExperiences(data.profile.experiences),
             educations: toEducations(data.profile.educations),
             certifications: Array.isArray(data.profile.certifications)
@@ -171,6 +174,7 @@ export default function ProfileSection() {
         phone: profile.phone,
         bio: profile.bio,
         resumeUrl: profile.resume_url,
+        hasResumeFile: Boolean(profile.resume_storage_path),
         experiences: profile.experiences,
         educations: profile.educations,
         certifications: profile.certifications,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/userSession';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import { CandidateProfileService } from '@/services/candidateProfileService';
 import { recordEvent } from '@/services/analyticsService';
 import { computeProfileCompletion } from '@/lib/profileCompletion';
@@ -15,6 +16,9 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: 'Non connecté.' }, { status: 401 });
   }
+  if (user.role !== 'candidate') {
+    return NextResponse.json({ error: 'Réservé aux candidats.' }, { status: 403 });
+  }
   const profile = await CandidateProfileService.get(user.id);
   const withCv = await CandidateProfileService.withFreshResumeUrl(profile);
   return NextResponse.json({ profile: withCv });
@@ -28,6 +32,9 @@ export async function PUT(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: 'Non connecté.' }, { status: 401 });
+  }
+  if (user.role !== 'candidate') {
+    return NextResponse.json({ error: 'Réservé aux candidats.' }, { status: 403 });
   }
 
   const body = (await request.json()) as {
@@ -82,6 +89,19 @@ export async function PUT(request: Request) {
   // Les whitelists (secteurs, niveaux, contrats) sont appliquées dans
   // CandidateProfileService.upsert (source unique, commune avec l'inscription).
   const before = await CandidateProfileService.get(user.id);
+
+  // Un lien externe saisi remplace le fichier importé : on supprime le fichier
+  // privé et sa référence pour éviter deux CV concurrents et un fichier orphelin.
+  const hasExternalLink =
+    typeof body.resume_url === 'string' && body.resume_url.trim().length > 0;
+  const dropStoredResume = hasExternalLink && Boolean(before?.resume_storage_path);
+  if (dropStoredResume && before?.resume_storage_path && isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase.storage.from('candidate-cvs').remove([before.resume_storage_path]);
+    }
+  }
+
   const profile = await CandidateProfileService.upsert(user.id, {
     city: typeof body.city === 'string' ? body.city : undefined,
     diploma: typeof body.diploma === 'string' ? body.diploma : undefined,
@@ -93,6 +113,7 @@ export async function PUT(request: Request) {
     contract_types: Array.isArray(body.contract_types) ? body.contract_types : undefined,
     bio: typeof body.bio === 'string' ? body.bio : undefined,
     resume_url: typeof body.resume_url === 'string' ? body.resume_url : undefined,
+    resume_storage_path: dropStoredResume ? null : undefined,
     experiences: Array.isArray(body.experiences)
       ? body.experiences.map((item) => ({
           id: typeof item.id === 'string' ? item.id : '',
@@ -140,6 +161,7 @@ export async function PUT(request: Request) {
     phone: profile.phone,
     bio: profile.bio,
     resumeUrl: profile.resume_url,
+    hasResumeFile: Boolean(profile.resume_storage_path),
   });
 
   // Profil jugé exploitable (recommandations + alertes) — enregistré une seule fois.
