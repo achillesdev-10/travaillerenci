@@ -507,7 +507,9 @@ export class JobOfferSchemaService {
     const applyEmail = data.apply_email ? String(data.apply_email).trim() : null;
     const fallbackEmail = applyLink ? null : 'contact@travaillerenci.ci';
 
-    const res = db
+    let res: { id?: string } | undefined;
+    try {
+      res = db
       .prepare(
         `INSERT INTO job_offers (
           category, sector, title, company, location, contract_type, description,
@@ -541,6 +543,12 @@ export class JobOfferSchemaService {
         $slug: data.slug ? String(data.slug).trim() : null,
         $is_verified: data.status === 'published' ? 1 : 0,
       }) as any;
+    } catch (err) {
+      // Contrainte d'unicité (titre + entreprise) ou autre erreur SQL :
+      // l'appelant renvoie un 409 explicite au lieu d'un 500 opaque.
+      console.error('jobOfferSchemaService.create SQLite error:', err);
+      return null;
+    }
 
     return res?.id ? this.getById(res.id) : null;
   }
