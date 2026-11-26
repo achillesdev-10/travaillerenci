@@ -113,12 +113,19 @@ export default function RegisterForm({ defaultRole = 'candidate' }: RegisterForm
     return safeInternalPath(raw, fallback);
   }
 
+  /** Ajoute `welcome=1` au dashboard candidat pour déclencher l'onboarding CV. */
+  function withWelcome(path: string, forRole: Role = role): string {
+    if (forRole !== 'candidate' || !path.startsWith('/dashboard/candidate')) return path;
+    if (/[?&]welcome=/.test(path)) return path;
+    return `${path}${path.includes('?') ? '&' : '?'}welcome=1`;
+  }
+
   function redirectToDashboard() {
-    router.push(nextDestination());
+    router.push(withWelcome(nextDestination()));
   }
 
   function googleAuthHref(): string {
-    const next = nextDestination();
+    const next = withWelcome(nextDestination());
     return `/api/auth/google?role=${role}&next=${encodeURIComponent(next)}`;
   }
 

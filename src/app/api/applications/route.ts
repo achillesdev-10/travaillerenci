@@ -73,7 +73,10 @@ export interface ApplicationsDeps {
 const defaultDeps: ApplicationsDeps = {
   getSessionUser,
   getJob: (id) => JobOfferSchemaService.getById(id),
-  getProfile: (userId) => CandidateProfileService.get(userId),
+  getProfile: async (userId) =>
+    CandidateProfileService.withFreshResumeUrl(
+      await CandidateProfileService.get(userId),
+    ),
   record: (input) => ApplicationService.record(input),
   list: (userId, options) => ApplicationService.listForUser(userId, options),
   updateStatus: (id, userId, status) =>

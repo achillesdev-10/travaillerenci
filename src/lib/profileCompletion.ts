@@ -20,6 +20,20 @@ export interface CompletionInput {
   phone?: string | null;
   bio?: string | null;
   resumeUrl?: string | null;
+  /** Sections enrichies (optionnelles, comptées seulement en mode extended). */
+  experiences?: unknown[] | null;
+  educations?: unknown[] | null;
+  certifications?: string[] | null;
+  languages?: string[] | null;
+}
+
+export interface CompletionOptions {
+  /**
+   * Ajoute les sections enrichies (expériences, formations, certifications,
+   * langues). Désactivé par défaut pour préserver le calcul historique
+   * (analytics, tests existants).
+   */
+  extended?: boolean;
 }
 
 export interface CompletionItem {
@@ -45,12 +59,15 @@ function hasText(value: string | null | undefined): boolean {
   return Boolean(value && String(value).trim().length > 0);
 }
 
-function hasItems(value: string[] | null | undefined): boolean {
+function hasItems(value: unknown[] | null | undefined): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
 /** Calcule la complétion du profil candidat. */
-export function computeProfileCompletion(input: CompletionInput | null | undefined): CompletionResult {
+export function computeProfileCompletion(
+  input: CompletionInput | null | undefined,
+  options: CompletionOptions = {},
+): CompletionResult {
   const data = input ?? {};
 
   const items: CompletionItem[] = [
@@ -66,6 +83,15 @@ export function computeProfileCompletion(input: CompletionInput | null | undefin
     { key: 'bio', label: 'Présentation', done: hasText(data.bio) },
     { key: 'resume_url', label: 'CV (lien)', done: hasText(data.resumeUrl) },
   ];
+
+  if (options.extended) {
+    items.push(
+      { key: 'experiences', label: 'Expériences', done: hasItems(data.experiences) },
+      { key: 'educations', label: 'Formations', done: hasItems(data.educations) },
+      { key: 'certifications', label: 'Certifications', done: hasItems(data.certifications) },
+      { key: 'languages', label: 'Langues', done: hasItems(data.languages) },
+    );
+  }
 
   const done = items.filter((i) => i.done).length;
   const total = items.length;

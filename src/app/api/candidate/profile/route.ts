@@ -16,7 +16,8 @@ export async function GET() {
     return NextResponse.json({ error: 'Non connecté.' }, { status: 401 });
   }
   const profile = await CandidateProfileService.get(user.id);
-  return NextResponse.json({ profile });
+  const withCv = await CandidateProfileService.withFreshResumeUrl(profile);
+  return NextResponse.json({ profile: withCv });
 }
 
 /**
@@ -40,9 +41,43 @@ export async function PUT(request: Request) {
     contract_types?: string[];
     bio?: string;
     resume_url?: string;
+    experiences?: Array<{
+      id?: string;
+      title?: string;
+      company?: string;
+      period?: string;
+      description?: string;
+    }>;
+    educations?: Array<{
+      id?: string;
+      degree?: string;
+      school?: string;
+      year?: string;
+    }>;
+    certifications?: string[];
+    languages?: string[];
     /** Consentement de visibilité : 'private' (défaut) | 'recruiters' (§30). */
     profile_visibility?: string;
   };
+
+  const wantsExtendedSections =
+    body.experiences !== undefined ||
+    body.educations !== undefined ||
+    body.certifications !== undefined ||
+    body.languages !== undefined;
+
+  if (wantsExtendedSections) {
+    const supported = await CandidateProfileService.supportsExtendedSections();
+    if (!supported) {
+      return NextResponse.json(
+        {
+          error:
+            "Les nouvelles sections du profil ne sont pas encore disponibles sur ce serveur. Contactez l'administrateur.",
+        },
+        { status: 503 },
+      );
+    }
+  }
 
   // Les whitelists (secteurs, niveaux, contrats) sont appliquées dans
   // CandidateProfileService.upsert (source unique, commune avec l'inscription).
@@ -58,6 +93,29 @@ export async function PUT(request: Request) {
     contract_types: Array.isArray(body.contract_types) ? body.contract_types : undefined,
     bio: typeof body.bio === 'string' ? body.bio : undefined,
     resume_url: typeof body.resume_url === 'string' ? body.resume_url : undefined,
+    experiences: Array.isArray(body.experiences)
+      ? body.experiences.map((item) => ({
+          id: typeof item.id === 'string' ? item.id : '',
+          title: typeof item.title === 'string' ? item.title : '',
+          company: typeof item.company === 'string' ? item.company : '',
+          period: typeof item.period === 'string' ? item.period : '',
+          description: typeof item.description === 'string' ? item.description : '',
+        }))
+      : undefined,
+    educations: Array.isArray(body.educations)
+      ? body.educations.map((item) => ({
+          id: typeof item.id === 'string' ? item.id : '',
+          degree: typeof item.degree === 'string' ? item.degree : '',
+          school: typeof item.school === 'string' ? item.school : '',
+          year: typeof item.year === 'string' ? item.year : '',
+        }))
+      : undefined,
+    certifications: Array.isArray(body.certifications)
+      ? body.certifications.filter((value): value is string => typeof value === 'string')
+      : undefined,
+    languages: Array.isArray(body.languages)
+      ? body.languages.filter((value): value is string => typeof value === 'string')
+      : undefined,
     profile_visibility:
       typeof body.profile_visibility === 'string' ? body.profile_visibility : undefined,
   });
@@ -103,5 +161,6 @@ export async function PUT(request: Request) {
     });
   }
 
-  return NextResponse.json({ profile });
+  const withCv = await CandidateProfileService.withFreshResumeUrl(profile);
+  return NextResponse.json({ profile: withCv });
 }

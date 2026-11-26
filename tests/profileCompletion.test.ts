@@ -92,6 +92,45 @@ try {
   assert(false, `Crash sur null: ${e}`);
 }
 
+// ---- 7. Mode étendu (sections enrichies) ----
+console.log('\n7. Mode étendu');
+const extendedEmpty = computeProfileCompletion({}, { extended: true });
+assertEqual(extendedEmpty.total, 15, 'mode étendu → 15 critères');
+const coreComplete = {
+  email: 'a@b.ci',
+  city: 'Abidjan',
+  jobTitle: 'Développeur',
+  sectors: ['it-digital'],
+  diploma: 'master',
+  experienceLevel: 'Senior',
+  skills: ['React'],
+  contractTypes: ['CDI'],
+  phone: '2250700000000',
+  bio: 'Présentation',
+  resumeUrl: 'https://exemple.ci/cv.pdf',
+};
+const extendedCoreOnly = computeProfileCompletion(coreComplete, { extended: true });
+assert(extendedCoreOnly.percent < 100, 'sections enrichies manquantes → < 100%');
+assert(extendedCoreOnly.missingLabels.includes('Expériences'), 'Expériences listées comme manquantes');
+assert(extendedCoreOnly.missingLabels.includes('Langues'), 'Langues listées comme manquantes');
+const extendedFull = computeProfileCompletion(
+  {
+    ...coreComplete,
+    experiences: [{ id: 'exp-1', title: 'Dev', company: 'ACME' }],
+    educations: [{ id: 'edu-1', degree: 'Master', school: 'UFHB' }],
+    certifications: ['TOEIC'],
+    languages: ['Français'],
+  },
+  { extended: true },
+);
+assertEqual(extendedFull.percent, 100, 'mode étendu complet → 100%');
+assertEqual(extendedFull.missingLabels.length, 0, 'mode étendu complet → aucun manquant');
+assertEqual(
+  computeProfileCompletion(coreComplete).percent,
+  100,
+  'sans option, le calcul historique reste à 100%',
+);
+
 console.log('\n\n📊 Results:');
 console.log(`   ✅ Passed: ${passed}`);
 console.log(`   ❌ Failed: ${failed}`);

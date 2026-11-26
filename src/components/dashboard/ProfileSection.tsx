@@ -6,12 +6,28 @@ import { DIPLOMA_FILTERS } from '@/lib/examConstants';
 import { cn } from '@/lib/utils';
 import { fetchCurrentUser } from '@/lib/clientAuth';
 import { computeProfileCompletion } from '@/lib/profileCompletion';
+import TagInput from '@/components/dashboard/TagInput';
 import {
   DEFAULT_PROFILE_VISIBILITY,
   PROFILE_VISIBILITY_LABELS,
   normalizeProfileVisibility,
   type ProfileVisibility,
 } from '@/lib/profileVisibility';
+
+interface ExperienceItem {
+  id: string;
+  title: string;
+  company: string;
+  period: string;
+  description: string;
+}
+
+interface EducationItem {
+  id: string;
+  degree: string;
+  school: string;
+  year: string;
+}
 
 interface Profile {
   city: string | null;
@@ -24,6 +40,10 @@ interface Profile {
   contract_types: string[];
   bio: string | null;
   resume_url: string | null;
+  experiences: ExperienceItem[];
+  educations: EducationItem[];
+  certifications: string[];
+  languages: string[];
   profile_visibility: ProfileVisibility;
 }
 
@@ -38,8 +58,47 @@ const INITIAL: Profile = {
   contract_types: [],
   bio: null,
   resume_url: null,
+  experiences: [],
+  educations: [],
+  certifications: [],
+  languages: [],
   profile_visibility: DEFAULT_PROFILE_VISIBILITY,
 };
+
+function newId(prefix: string): string {
+  const uuid =
+    typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}-${uuid}`;
+}
+
+function toExperiences(value: unknown): ExperienceItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 10).map((raw, index) => {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    return {
+      id: typeof item.id === 'string' && item.id ? item.id : `exp-${index}`,
+      title: typeof item.title === 'string' ? item.title : '',
+      company: typeof item.company === 'string' ? item.company : '',
+      period: typeof item.period === 'string' ? item.period : '',
+      description: typeof item.description === 'string' ? item.description : '',
+    };
+  });
+}
+
+function toEducations(value: unknown): EducationItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 10).map((raw, index) => {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    return {
+      id: typeof item.id === 'string' && item.id ? item.id : `edu-${index}`,
+      degree: typeof item.degree === 'string' ? item.degree : '',
+      school: typeof item.school === 'string' ? item.school : '',
+      year: typeof item.year === 'string' ? item.year : '',
+    };
+  });
+}
 
 /**
  * Section « Mon profil » du dashboard candidat : identité professionnelle,
@@ -48,7 +107,6 @@ const INITIAL: Profile = {
 export default function ProfileSection() {
   const [profile, setProfile] = useState<Profile>(INITIAL);
   const [email, setEmail] = useState<string | null>(null);
-  const [skillDraft, setSkillDraft] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -78,6 +136,14 @@ export default function ProfileSection() {
             contract_types: Array.isArray(data.profile.contract_types) ? data.profile.contract_types : [],
             bio: data.profile.bio || null,
             resume_url: data.profile.resume_url || null,
+            experiences: toExperiences(data.profile.experiences),
+            educations: toEducations(data.profile.educations),
+            certifications: Array.isArray(data.profile.certifications)
+              ? data.profile.certifications.filter((value: unknown): value is string => typeof value === 'string')
+              : [],
+            languages: Array.isArray(data.profile.languages)
+              ? data.profile.languages.filter((value: unknown): value is string => typeof value === 'string')
+              : [],
             profile_visibility: normalizeProfileVisibility(data.profile.profile_visibility),
           });
         }
@@ -105,7 +171,11 @@ export default function ProfileSection() {
         phone: profile.phone,
         bio: profile.bio,
         resumeUrl: profile.resume_url,
-      }),
+        experiences: profile.experiences,
+        educations: profile.educations,
+        certifications: profile.certifications,
+        languages: profile.languages,
+      }, { extended: true }),
     [email, profile],
   );
 
@@ -127,18 +197,56 @@ export default function ProfileSection() {
     }));
   }
 
-  function addSkill() {
-    const skill = skillDraft.trim().slice(0, 40);
-    if (!skill) return;
-    setProfile((prev) => {
-      if (prev.skills.some((s) => s.toLowerCase() === skill.toLowerCase())) return prev;
-      return { ...prev, skills: [...prev.skills, skill].slice(0, 30) };
-    });
-    setSkillDraft('');
+  function addExperience() {
+    setProfile((prev) => ({
+      ...prev,
+      experiences: [
+        ...prev.experiences,
+        { id: newId('exp'), title: '', company: '', period: '', description: '' },
+      ].slice(0, 10),
+    }));
   }
 
-  function removeSkill(skill: string) {
-    setProfile((prev) => ({ ...prev, skills: prev.skills.filter((s) => s !== skill) }));
+  function updateExperience(id: string, patch: Partial<ExperienceItem>) {
+    setProfile((prev) => ({
+      ...prev,
+      experiences: prev.experiences.map((item) =>
+        item.id === id ? { ...item, ...patch } : item,
+      ),
+    }));
+  }
+
+  function removeExperience(id: string) {
+    setProfile((prev) => ({
+      ...prev,
+      experiences: prev.experiences.filter((item) => item.id !== id),
+    }));
+  }
+
+  function addEducation() {
+    setProfile((prev) => ({
+      ...prev,
+      educations: [
+        ...prev.educations,
+        { id: newId('edu'), degree: '', school: '', year: '' },
+      ].slice(0, 10),
+    }));
+  }
+
+  function updateEducation(id: string, patch: Partial<EducationItem>) {
+    setProfile((prev) => ({
+      ...prev,
+      educations: prev.educations.map((item) =>
+        item.id === id ? { ...item, ...patch } : item,
+      ),
+    }));
+  }
+
+  function removeEducation(id: string) {
+    setProfile((prev) => ({
+      ...prev,
+      educations: prev.educations.filter((item) => item.id !== id),
+    }));
   }
 
   async function save(e: React.FormEvent) {
@@ -160,6 +268,10 @@ export default function ProfileSection() {
           contract_types: profile.contract_types,
           bio: profile.bio || null,
           resume_url: profile.resume_url || null,
+          experiences: profile.experiences,
+          educations: profile.educations,
+          certifications: profile.certifications,
+          languages: profile.languages,
           profile_visibility: profile.profile_visibility,
         }),
       });
@@ -399,57 +511,14 @@ export default function ProfileSection() {
         </div>
       </div>
 
-      <div>
-        <label className={labelClass} htmlFor="profile-skills">
-          Compétences
-        </label>
-        <div className="flex gap-2">
-          <input
-            id="profile-skills"
-            type="text"
-            placeholder="Ex : Excel, React, comptabilité…"
-            value={skillDraft}
-            onChange={(e) => setSkillDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ',') {
-                e.preventDefault();
-                addSkill();
-              }
-            }}
-            className={inputClass}
-          />
-          <button
-            type="button"
-            onClick={addSkill}
-            className="shrink-0 rounded-2xl border border-line dark:border-slate-700 bg-white dark:bg-slate-900 px-4 text-xs font-bold text-black dark:text-white hover:border-primary/40 hover:text-primary transition-all"
-          >
-            Ajouter
-          </button>
-        </div>
-        {profile.skills.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {profile.skills.map((skill) => (
-              <span
-                key={skill}
-                className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2.5 py-1 text-[11px] font-semibold"
-              >
-                {skill}
-                <button
-                  type="button"
-                  onClick={() => removeSkill(skill)}
-                  aria-label={`Retirer ${skill}`}
-                  className="text-primary/70 hover:text-primary"
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <p className="text-[11px] text-black/50 dark:text-white mt-1.5 ml-1">
-          Appuyez sur Entrée ou virgule pour ajouter une compétence.
-        </p>
-      </div>
+      <TagInput
+        id="profile-skills"
+        label="Compétences"
+        values={profile.skills}
+        onChange={(skills) => setProfile((prev) => ({ ...prev, skills }))}
+        placeholder="Ex : Excel, React, comptabilité…"
+        hint="Appuyez sur Entrée ou virgule pour ajouter une compétence."
+      />
 
       <div>
         <label className={labelClass} htmlFor="profile-bio">
@@ -463,6 +532,172 @@ export default function ProfileSection() {
           value={profile.bio || ''}
           onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
           className={inputClass}
+        />
+      </div>
+
+      {/* Expériences professionnelles */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className={labelClass}>Expériences professionnelles</span>
+          <button
+            type="button"
+            onClick={addExperience}
+            className="rounded-xl border border-line dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-black dark:text-white hover:border-primary/40 hover:text-primary transition-all"
+          >
+            + Ajouter
+          </button>
+        </div>
+        {profile.experiences.length === 0 ? (
+          <p className="text-[11px] text-black/50 dark:text-white ml-1">
+            Facultatif. Ajoutez vos postes pour enrichir votre profil et vos candidatures.
+          </p>
+        ) : null}
+        <div className="space-y-3">
+          {profile.experiences.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-line dark:border-slate-800 bg-brand-soft/30 dark:bg-slate-900/50 p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-black/50 dark:text-slate-400">
+                  Expérience
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeExperience(item.id)}
+                  className="text-[11px] font-bold text-rose-600 hover:text-rose-700 dark:text-rose-300"
+                >
+                  Retirer
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="Intitulé du poste"
+                  aria-label="Intitulé du poste"
+                  value={item.title}
+                  onChange={(event) => updateExperience(item.id, { title: event.target.value })}
+                  className={inputClass}
+                />
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="Entreprise"
+                  aria-label="Entreprise"
+                  value={item.company}
+                  onChange={(event) => updateExperience(item.id, { company: event.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Période (ex : 2022 - 2024)"
+                aria-label="Période de l'expérience"
+                value={item.period}
+                onChange={(event) => updateExperience(item.id, { period: event.target.value })}
+                className={inputClass}
+              />
+              <textarea
+                rows={2}
+                maxLength={400}
+                placeholder="Missions principales…"
+                aria-label="Description de l'expérience"
+                value={item.description}
+                onChange={(event) => updateExperience(item.id, { description: event.target.value })}
+                className={inputClass}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Formations */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className={labelClass}>Formations</span>
+          <button
+            type="button"
+            onClick={addEducation}
+            className="rounded-xl border border-line dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-black dark:text-white hover:border-primary/40 hover:text-primary transition-all"
+          >
+            + Ajouter
+          </button>
+        </div>
+        {profile.educations.length === 0 ? (
+          <p className="text-[11px] text-black/50 dark:text-white ml-1">
+            Facultatif. Diplômes, écoles et années de formation.
+          </p>
+        ) : null}
+        <div className="space-y-3">
+          {profile.educations.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-line dark:border-slate-800 bg-brand-soft/30 dark:bg-slate-900/50 p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-black/50 dark:text-slate-400">
+                  Formation
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeEducation(item.id)}
+                  className="text-[11px] font-bold text-rose-600 hover:text-rose-700 dark:text-rose-300"
+                >
+                  Retirer
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="Diplôme / formation"
+                  aria-label="Diplôme ou formation"
+                  value={item.degree}
+                  onChange={(event) => updateEducation(item.id, { degree: event.target.value })}
+                  className={inputClass}
+                />
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="École / université"
+                  aria-label="École ou université"
+                  value={item.school}
+                  onChange={(event) => updateEducation(item.id, { school: event.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <input
+                type="text"
+                maxLength={20}
+                placeholder="Année (ex : 2023)"
+                aria-label="Année de formation"
+                value={item.year}
+                onChange={(event) => updateEducation(item.id, { year: event.target.value })}
+                className={inputClass}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <TagInput
+          id="profile-certifications"
+          label="Certifications"
+          values={profile.certifications}
+          onChange={(certifications) => setProfile((prev) => ({ ...prev, certifications }))}
+          placeholder="Ex : TOEIC, Cisco CCNA…"
+          tone="accent"
+        />
+        <TagInput
+          id="profile-languages"
+          label="Langues"
+          values={profile.languages}
+          onChange={(languages) => setProfile((prev) => ({ ...prev, languages }))}
+          placeholder="Ex : Français (courant), Anglais (B2)…"
+          tone="accent"
         />
       </div>
 

@@ -66,6 +66,33 @@ const MAX_SKILL_LENGTH = 40;
 const MAX_BIO_LENGTH = 600;
 const MAX_JOB_TITLE_LENGTH = 120;
 const MAX_RESUME_URL_LENGTH = 500;
+const MAX_RESUME_STORAGE_PATH = 512;
+const MAX_EXPERIENCES = 10;
+const MAX_EDUCATIONS = 10;
+const MAX_CERTIFICATIONS = 20;
+const MAX_LANGUAGES = 10;
+const MAX_EXPERIENCE_TEXT = 120;
+const MAX_EXPERIENCE_PERIOD = 60;
+const MAX_EXPERIENCE_DESCRIPTION = 400;
+const MAX_EDUCATION_TEXT = 120;
+const MAX_EDUCATION_YEAR = 20;
+const MAX_CERTIFICATION_LENGTH = 80;
+const MAX_LANGUAGE_LENGTH = 60;
+
+export interface CandidateExperience {
+  id: string;
+  title: string;
+  company: string;
+  period: string;
+  description: string;
+}
+
+export interface CandidateEducation {
+  id: string;
+  degree: string;
+  school: string;
+  year: string;
+}
 
 export interface CandidateProfile {
   user_id: string;
@@ -80,6 +107,12 @@ export interface CandidateProfile {
   contract_types: string[];
   bio: string | null;
   resume_url: string | null;
+  /** Chemin du CV importé dans le bucket privé (jamais exposé publiquement). */
+  resume_storage_path: string | null;
+  experiences: CandidateExperience[];
+  educations: CandidateEducation[];
+  certifications: string[];
+  languages: string[];
   /** Consentement de visibilité (CVthèque future, §30) — défaut « privé ». */
   profile_visibility: ProfileVisibility;
   /**
@@ -102,6 +135,11 @@ export interface CandidateProfilePatch {
   contract_types?: string[] | null;
   bio?: string | null;
   resume_url?: string | null;
+  resume_storage_path?: string | null;
+  experiences?: CandidateExperience[] | null;
+  educations?: CandidateEducation[] | null;
+  certifications?: string[] | null;
+  languages?: string[] | null;
   profile_visibility?: string | null;
 }
 
@@ -143,6 +181,11 @@ async function getDb(): Promise<DatabaseSyncInstance | null> {
         contract_types   TEXT NOT NULL DEFAULT '[]',
         bio              TEXT,
         resume_url       TEXT,
+        resume_storage_path TEXT,
+        experiences      TEXT NOT NULL DEFAULT '[]',
+        educations       TEXT NOT NULL DEFAULT '[]',
+        certifications   TEXT NOT NULL DEFAULT '[]',
+        languages        TEXT NOT NULL DEFAULT '[]',
         profile_visibility TEXT NOT NULL DEFAULT 'private',
         plan             TEXT NOT NULL DEFAULT 'free',
         created_at       TEXT NOT NULL DEFAULT (datetime('now')),
@@ -161,6 +204,21 @@ async function getDb(): Promise<DatabaseSyncInstance | null> {
     if (!existing.has('contract_types')) cachedDb.exec("ALTER TABLE candidate_profiles ADD COLUMN contract_types TEXT NOT NULL DEFAULT '[]'");
     if (!existing.has('bio')) cachedDb.exec('ALTER TABLE candidate_profiles ADD COLUMN bio TEXT');
     if (!existing.has('resume_url')) cachedDb.exec('ALTER TABLE candidate_profiles ADD COLUMN resume_url TEXT');
+    if (!existing.has('resume_storage_path')) {
+      cachedDb.exec('ALTER TABLE candidate_profiles ADD COLUMN resume_storage_path TEXT');
+    }
+    if (!existing.has('experiences')) {
+      cachedDb.exec("ALTER TABLE candidate_profiles ADD COLUMN experiences TEXT NOT NULL DEFAULT '[]'");
+    }
+    if (!existing.has('educations')) {
+      cachedDb.exec("ALTER TABLE candidate_profiles ADD COLUMN educations TEXT NOT NULL DEFAULT '[]'");
+    }
+    if (!existing.has('certifications')) {
+      cachedDb.exec("ALTER TABLE candidate_profiles ADD COLUMN certifications TEXT NOT NULL DEFAULT '[]'");
+    }
+    if (!existing.has('languages')) {
+      cachedDb.exec("ALTER TABLE candidate_profiles ADD COLUMN languages TEXT NOT NULL DEFAULT '[]'");
+    }
     if (!existing.has('profile_visibility')) {
       cachedDb.exec("ALTER TABLE candidate_profiles ADD COLUMN profile_visibility TEXT NOT NULL DEFAULT 'private'");
     }
@@ -174,12 +232,12 @@ async function getDb(): Promise<DatabaseSyncInstance | null> {
   }
 }
 
-function parseJsonArray(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map(String);
+function parseJsonList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
   if (typeof value === 'string') {
     try {
       const parsed = JSON.parse(value);
-      return Array.isArray(parsed) ? parsed.map(String) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
@@ -187,10 +245,72 @@ function parseJsonArray(value: unknown): string[] {
   return [];
 }
 
+function parseJsonArray(value: unknown): string[] {
+  return parseJsonList(value).map(String);
+}
+
 function text(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed ? trimmed.slice(0, max) : null;
+}
+
+function randomId(prefix: string): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  return uuid ? `${prefix}-${uuid}` : `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeExperiences(value: unknown, generateIds = false): CandidateExperience[] {
+  const list = Array.isArray(value) ? value : parseJsonList(value);
+  const out: CandidateExperience[] = [];
+  list.forEach((raw, index) => {
+    if (out.length >= MAX_EXPERIENCES) return;
+    const item = (raw ?? {}) as Record<string, unknown>;
+    const title = text(item.title, MAX_EXPERIENCE_TEXT) ?? '';
+    const company = text(item.company, MAX_EXPERIENCE_TEXT) ?? '';
+    const period = text(item.period, MAX_EXPERIENCE_PERIOD) ?? '';
+    const description = text(item.description, MAX_EXPERIENCE_DESCRIPTION) ?? '';
+    if (!title && !company && !period && !description) return;
+    const id = text(item.id, 80) ?? (generateIds ? randomId('exp') : `exp-${index}`);
+    out.push({ id, title, company, period, description });
+  });
+  return out;
+}
+
+function normalizeEducations(value: unknown, generateIds = false): CandidateEducation[] {
+  const list = Array.isArray(value) ? value : parseJsonList(value);
+  const out: CandidateEducation[] = [];
+  list.forEach((raw, index) => {
+    if (out.length >= MAX_EDUCATIONS) return;
+    const item = (raw ?? {}) as Record<string, unknown>;
+    const degree = text(item.degree, MAX_EDUCATION_TEXT) ?? '';
+    const school = text(item.school, MAX_EDUCATION_TEXT) ?? '';
+    const year = text(item.year, MAX_EDUCATION_YEAR) ?? '';
+    if (!degree && !school && !year) return;
+    const id = text(item.id, 80) ?? (generateIds ? randomId('edu') : `edu-${index}`);
+    out.push({ id, degree, school, year });
+  });
+  return out;
+}
+
+function normalizeTextList(
+  value: string[] | null | undefined,
+  maxItems: number,
+  maxLength: number,
+): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string') continue;
+    const item = raw.trim().slice(0, maxLength);
+    const key = item.toLowerCase();
+    if (!item || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+    if (out.length >= maxItems) break;
+  }
+  return out;
 }
 
 function rowToProfile(row: any): CandidateProfile {
@@ -206,6 +326,19 @@ function rowToProfile(row: any): CandidateProfile {
     contract_types: parseJsonArray(row.contract_types),
     bio: row.bio ?? null,
     resume_url: row.resume_url ?? null,
+    resume_storage_path: text(row.resume_storage_path, MAX_RESUME_STORAGE_PATH),
+    experiences: normalizeExperiences(row.experiences),
+    educations: normalizeEducations(row.educations),
+    certifications: normalizeTextList(
+      parseJsonArray(row.certifications),
+      MAX_CERTIFICATIONS,
+      MAX_CERTIFICATION_LENGTH,
+    ),
+    languages: normalizeTextList(
+      parseJsonArray(row.languages),
+      MAX_LANGUAGES,
+      MAX_LANGUAGE_LENGTH,
+    ),
     profile_visibility: normalizeProfileVisibility(row.profile_visibility),
     plan: row.plan === 'premium' ? 'premium' : 'free',
     created_at: row.created_at ?? '',
@@ -215,19 +348,7 @@ function rowToProfile(row: any): CandidateProfile {
 
 /** Normalise une liste de compétences (trim, dédoublonnage, limites). */
 function normalizeSkills(value: string[] | null | undefined): string[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of value) {
-    if (typeof raw !== 'string') continue;
-    const skill = raw.trim().slice(0, MAX_SKILL_LENGTH);
-    const key = skill.toLowerCase();
-    if (!skill || seen.has(key)) continue;
-    seen.add(key);
-    out.push(skill);
-    if (out.length >= MAX_SKILLS) break;
-  }
-  return out;
+  return normalizeTextList(value, MAX_SKILLS, MAX_SKILL_LENGTH);
 }
 
 function normalizeContractTypes(value: string[] | null | undefined): string[] {
@@ -288,6 +409,26 @@ export class CandidateProfileService {
     const bio = patch.bio !== undefined ? text(patch.bio, MAX_BIO_LENGTH) : existing?.bio ?? null;
     const resumeUrl =
       patch.resume_url !== undefined ? text(patch.resume_url, MAX_RESUME_URL_LENGTH) : existing?.resume_url ?? null;
+    const resumeStoragePath =
+      patch.resume_storage_path !== undefined
+        ? text(patch.resume_storage_path, MAX_RESUME_STORAGE_PATH)
+        : existing?.resume_storage_path ?? null;
+    const experiences =
+      patch.experiences !== undefined
+        ? normalizeExperiences(patch.experiences, true)
+        : existing?.experiences ?? [];
+    const educations =
+      patch.educations !== undefined
+        ? normalizeEducations(patch.educations, true)
+        : existing?.educations ?? [];
+    const certifications =
+      patch.certifications !== undefined
+        ? normalizeTextList(patch.certifications, MAX_CERTIFICATIONS, MAX_CERTIFICATION_LENGTH)
+        : existing?.certifications ?? [];
+    const languages =
+      patch.languages !== undefined
+        ? normalizeTextList(patch.languages, MAX_LANGUAGES, MAX_LANGUAGE_LENGTH)
+        : existing?.languages ?? [];
     // Consentement de visibilité (§30) : défaut strict « privé ».
     const profileVisibility =
       patch.profile_visibility !== undefined
@@ -308,6 +449,11 @@ export class CandidateProfileService {
         contract_types: contractTypes,
         bio,
         resume_url: resumeUrl,
+        resume_storage_path: resumeStoragePath,
+        experiences,
+        educations,
+        certifications,
+        languages,
         profile_visibility: profileVisibility,
         updated_at: now,
       };
@@ -331,6 +477,8 @@ export class CandidateProfileService {
            city = $city, diploma = $diploma, sectors = $sectors, phone = $phone,
            job_title = $jobTitle, experience_level = $experienceLevel, skills = $skills,
            contract_types = $contractTypes, bio = $bio, resume_url = $resumeUrl,
+           resume_storage_path = $resumeStoragePath, experiences = $experiences,
+           educations = $educations, certifications = $certifications, languages = $languages,
            profile_visibility = $profileVisibility,
            updated_at = $now
          WHERE user_id = $userId`,
@@ -345,6 +493,11 @@ export class CandidateProfileService {
         $contractTypes: JSON.stringify(contractTypes),
         $bio: bio,
         $resumeUrl: resumeUrl,
+        $resumeStoragePath: resumeStoragePath,
+        $experiences: JSON.stringify(experiences),
+        $educations: JSON.stringify(educations),
+        $certifications: JSON.stringify(certifications),
+        $languages: JSON.stringify(languages),
         $profileVisibility: profileVisibility,
         $now: now,
         $userId: userId,
@@ -352,9 +505,9 @@ export class CandidateProfileService {
     } else {
       db.prepare(
         `INSERT INTO candidate_profiles
-           (user_id, city, diploma, sectors, phone, job_title, experience_level, skills, contract_types, bio, resume_url, profile_visibility, created_at, updated_at)
+           (user_id, city, diploma, sectors, phone, job_title, experience_level, skills, contract_types, bio, resume_url, resume_storage_path, experiences, educations, certifications, languages, profile_visibility, created_at, updated_at)
          VALUES
-           ($userId, $city, $diploma, $sectors, $phone, $jobTitle, $experienceLevel, $skills, $contractTypes, $bio, $resumeUrl, $profileVisibility, $now, $now)`,
+           ($userId, $city, $diploma, $sectors, $phone, $jobTitle, $experienceLevel, $skills, $contractTypes, $bio, $resumeUrl, $resumeStoragePath, $experiences, $educations, $certifications, $languages, $profileVisibility, $now, $now)`,
       ).run({
         $userId: userId,
         $city: city,
@@ -367,10 +520,57 @@ export class CandidateProfileService {
         $contractTypes: JSON.stringify(contractTypes),
         $bio: bio,
         $resumeUrl: resumeUrl,
+        $resumeStoragePath: resumeStoragePath,
+        $experiences: JSON.stringify(experiences),
+        $educations: JSON.stringify(educations),
+        $certifications: JSON.stringify(certifications),
+        $languages: JSON.stringify(languages),
         $profileVisibility: profileVisibility,
         $now: now,
       });
     }
     return CandidateProfileService.get(userId);
+  }
+
+  /** Vrai si la colonne de stockage CV existe (migration 0039). */
+  static async supportsCvStorage(): Promise<boolean> {
+    if (!isSupabaseConfigured()) return true;
+    const supabase = getSupabaseClient();
+    if (!supabase) return false;
+    const { error } = await supabase
+      .from('candidate_profiles')
+      .select('resume_storage_path')
+      .limit(1);
+    return !error;
+  }
+
+  /** Vrai si les colonnes enrichies existent (migration 0040). */
+  static async supportsExtendedSections(): Promise<boolean> {
+    if (!isSupabaseConfigured()) return true;
+    const supabase = getSupabaseClient();
+    if (!supabase) return false;
+    const { error } = await supabase
+      .from('candidate_profiles')
+      .select('experiences, educations, certifications, languages')
+      .limit(1);
+    return !error;
+  }
+
+  /**
+   * Régénère une URL signée fraîche (7 jours) pour un CV stocké dans le bucket
+   * privé. Retourne le profil inchangé si aucun CV importé ou hors Supabase.
+   */
+  static async withFreshResumeUrl(
+    profile: CandidateProfile | null,
+  ): Promise<CandidateProfile | null> {
+    if (!profile?.resume_storage_path) return profile;
+    if (!isSupabaseConfigured()) return profile;
+    const supabase = getSupabaseClient();
+    if (!supabase) return profile;
+    const { data, error } = await supabase.storage
+      .from('candidate-cvs')
+      .createSignedUrl(profile.resume_storage_path, 60 * 60 * 24 * 7);
+    if (error || !data?.signedUrl) return profile;
+    return { ...profile, resume_url: data.signedUrl };
   }
 }
