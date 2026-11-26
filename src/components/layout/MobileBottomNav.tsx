@@ -11,7 +11,7 @@ const ITEMS: { key: NavKey; label: string; href: string }[] = [
   { key: 'home', label: 'Accueil', href: '/' },
   { key: 'jobs', label: 'Offres', href: '/jobs' },
   { key: 'search', label: 'Recherche', href: '/jobs#search-keyword' },
-  { key: 'saved', label: 'Favoris', href: '/dashboard/candidate#favoris' },
+  { key: 'saved', label: 'Favoris', href: '/dashboard/candidate/saved' },
   { key: 'profile', label: 'Profil', href: '/dashboard' },
 ];
 
@@ -84,14 +84,15 @@ export default function MobileBottomNav() {
 
   const onJobs = pathname === '/jobs' || pathname.startsWith('/jobs/');
   const onDashboard = pathname === '/dashboard' || pathname.startsWith('/dashboard/');
+  const onSaved = pathname === '/dashboard/candidate/saved';
   const searchActive = onJobs && hash === '#search-keyword';
 
   const active: Record<NavKey, boolean> = {
     home: pathname === '/',
     jobs: onJobs && !searchActive,
     search: searchActive,
-    saved: onDashboard && hash === '#favoris',
-    profile: onDashboard && hash !== '#favoris',
+    saved: onSaved,
+    profile: onDashboard && !onSaved,
   };
 
   function handleSearchClick() {

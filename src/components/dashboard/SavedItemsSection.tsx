@@ -69,7 +69,10 @@ export default function SavedItemsSection() {
   }
 
   return (
-    <div className="rounded-3xl border border-line dark:border-slate-800 bg-white dark:bg-slate-950 p-6 sm:p-8">
+    <div
+      id="favoris"
+      className="rounded-3xl border border-line dark:border-slate-800 bg-white dark:bg-slate-950 p-6 sm:p-8"
+    >
       <div className="mb-5 flex items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold font-[var(--font-display)] text-black dark:text-white">
