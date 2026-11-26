@@ -97,7 +97,7 @@ export default function NewJobPage() {
 
   if (success) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-12 text-center">
+      <div className="mx-auto max-w-2xl py-10 text-center">
         <div className="rounded-3xl border border-brand/30 bg-brand-soft dark:bg-brand/15 p-8 shadow-xl">
           <div className="w-16 h-16 rounded-full bg-brand-soft dark:bg-brand/20 text-brand dark:text-brand-accent flex items-center justify-center mx-auto mb-4">
             <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -115,24 +115,23 @@ export default function NewJobPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 space-y-6 text-black dark:text-slate-50">
-      {/* Header */}
-      <div>
+    <div className="mx-auto max-w-3xl space-y-5 text-black dark:text-slate-50">
+      {/* En-tête de section */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold font-[var(--font-display)] text-black dark:text-white">
+            Publier une offre d&apos;emploi
+          </h2>
+          <p className="mt-1 text-xs text-black/60 dark:text-slate-400">
+            Votre offre sera examinée par notre équipe avant publication.
+          </p>
+        </div>
         <Link
           href="/dashboard/company/jobs"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-black dark:text-white hover:text-primary mb-3"
+          className="text-[11px] font-bold text-primary hover:underline dark:text-brand-accent"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-          Retour à mes offres
+          ← Mes offres
         </Link>
-        <h1 className="text-2xl lg:text-3xl font-extrabold font-[var(--font-display)]">
-          Publier une offre d&apos;emploi
-        </h1>
-        <p className="text-sm text-black dark:text-white mt-1">
-          Remplissez les informations ci-dessous. Votre offre sera examinée par notre équipe avant publication.
-        </p>
       </div>
 
       {/* Erreur globale */}
@@ -144,8 +143,8 @@ export default function NewJobPage() {
 
       {/* Formulaire */}
       <form onSubmit={handleSubmit} className="space-y-6">
-        <div className="rounded-3xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-6 lg:p-8 shadow-xl space-y-5">
-          <h2 className="font-bold text-lg">Informations du poste</h2>
+        <div className="rounded-3xl border border-line dark:border-slate-800 bg-white dark:bg-slate-950 p-6 lg:p-8 space-y-5">
+          <h3 className="font-bold text-sm text-black dark:text-white">Informations du poste</h3>
 
           {/* Titre */}
           <div>
@@ -158,7 +157,7 @@ export default function NewJobPage() {
               placeholder="Ex : Développeur Full Stack Senior"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary"
+              className="w-full rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary"
             />
           </div>
 
@@ -167,7 +166,7 @@ export default function NewJobPage() {
             <label className="block text-[10px] font-bold text-black dark:text-white uppercase tracking-widest mb-1.5 ml-1">
               Description du poste *
             </label>
-            <p className="text-[11px] text-gray-400 dark:text-white ml-1 mb-2">
+            <p className="text-[11px] text-black/50 dark:text-slate-400 ml-1 mb-2">
               Vous pouvez utiliser le Markdown pour la mise en forme (**gras*, *italique*, listes, etc.)
             </p>
             <textarea
@@ -176,7 +175,7 @@ export default function NewJobPage() {
               placeholder="Décrivez les missions, responsabilités, profil recherché, conditions…"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary resize-y"
+              className="w-full rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary resize-y"
             />
           </div>
 
@@ -190,7 +189,7 @@ export default function NewJobPage() {
                 required
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                className="w-full rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary"
+                className="w-full rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary"
               >
                 <option value="">Sélectionner une ville</option>
                 {REGIONS_CI.map((r) => (
@@ -207,7 +206,7 @@ export default function NewJobPage() {
                 required
                 value={contractType}
                 onChange={(e) => setContractType(e.target.value)}
-                className="w-full rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary"
+                className="w-full rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary"
               >
                 <option value="">Sélectionner un type</option>
                 {CONTRACT_TYPES.map((ct) => (
@@ -226,15 +225,15 @@ export default function NewJobPage() {
               type="date"
               value={deadline}
               onChange={(e) => setDeadline(e.target.value)}
-              className="w-full sm:w-auto rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary"
+              className="w-full sm:w-auto rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary"
             />
           </div>
         </div>
 
         {/* Moyen de postuler */}
-        <div className="rounded-3xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-6 lg:p-8 shadow-xl space-y-5">
-          <h2 className="font-bold text-lg">Comment postuler ?</h2>
-          <p className="text-xs text-black dark:text-white">
+        <div className="rounded-3xl border border-line dark:border-slate-800 bg-white dark:bg-slate-950 p-6 lg:p-8 space-y-5">
+          <h3 className="font-bold text-sm text-black dark:text-white">Comment postuler ?</h3>
+          <p className="text-xs text-black/60 dark:text-slate-400">
             Renseignez au moins un moyen de candidature.
           </p>
 
@@ -248,11 +247,11 @@ export default function NewJobPage() {
                 placeholder="https:// votre-site.ci/candidature"
                 value={applyLink}
                 onChange={(e) => setApplyLink(e.target.value)}
-                className="w-full rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary"
+                className="w-full rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary"
               />
             </div>
 
-            <div className="text-center text-xs text-gray-400 dark:text-white font-semibold">OU</div>
+            <div className="text-center text-xs text-black/50 dark:text-slate-400 font-semibold">OU</div>
 
             <div>
               <label className="block text-[10px] font-bold text-black dark:text-white uppercase tracking-widest mb-1.5 ml-1">
@@ -263,7 +262,7 @@ export default function NewJobPage() {
                 placeholder="recrutement@votre-entreprise.ci"
                 value={applyEmail}
                 onChange={(e) => setApplyEmail(e.target.value)}
-                className="w-full rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 px-4 py-3 text-sm focus:outline-none focus:border-primary"
+                className="w-full rounded-2xl border border-line dark:border-slate-800 bg-surface dark:bg-slate-900 px-4 py-3 text-sm text-black dark:text-white focus:outline-none focus:border-primary"
               />
             </div>
           </div>
@@ -273,7 +272,7 @@ export default function NewJobPage() {
         <div className="flex flex-col sm:flex-row items-center justify-end gap-3">
           <Link
             href="/dashboard/company/jobs"
-            className="w-full sm:w-auto text-center px-6 py-3 rounded-2xl border border-gray-200 dark:border-slate-800 text-sm font-semibold text-black dark:text-white hover:bg-gray-50 dark:hover:bg-slate-800 transition-all"
+            className="w-full sm:w-auto text-center px-6 py-3 rounded-2xl border border-line dark:border-slate-800 text-sm font-semibold text-black dark:text-white hover:bg-surface dark:hover:bg-slate-800 transition-all"
           >
             Annuler
           </Link>
