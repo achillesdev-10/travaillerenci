@@ -16,6 +16,7 @@ import {
   buildJobPath,
   buildMailtoHref,
   isCoverLetterTooLong,
+  isCompanyUpdatableStatus,
   isOfferOpen,
   normalizeCoverLetter,
   normalizeHttpUrl,
@@ -29,6 +30,7 @@ import {
   __test as applicationTest,
 } from '../src/services/applicationService';
 import { createApplicationsHandlers } from '../src/app/api/applications/route';
+import { createCompanyApplicationsHandlers } from '../src/app/api/company/applications/route';
 
 let passed = 0;
 let failed = 0;
@@ -61,6 +63,8 @@ const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
 const JOB_A = '33333333-3333-4333-8333-333333333333';
 const JOB_B = '44444444-4444-4444-8444-444444444444';
+const COMPANY_A = '55555555-5555-4555-8555-555555555555';
+const COMPANY_B = '66666666-6666-4666-8666-666666666666';
 
 function seedDatabase() {
   const db = new DatabaseSync(dbPath);
@@ -85,15 +89,37 @@ function seedDatabase() {
       is_expired INTEGER NOT NULL DEFAULT 0,
       is_archived INTEGER NOT NULL DEFAULT 0,
       deadline TEXT,
+      company_user_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE candidate_profiles (
+      user_id TEXT PRIMARY KEY,
+      city TEXT,
+      diploma TEXT,
+      sectors TEXT NOT NULL DEFAULT '[]',
+      phone TEXT,
+      job_title TEXT,
+      experience_level TEXT,
+      skills TEXT NOT NULL DEFAULT '[]',
+      bio TEXT,
+      resume_url TEXT,
+      resume_storage_path TEXT,
+      profile_visibility TEXT NOT NULL DEFAULT 'private',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     INSERT INTO users (id, email, name, role) VALUES
       ('${USER_A}', 'a@example.ci', 'Awa', 'candidate'),
-      ('${USER_B}', 'b@example.ci', 'Bakary', 'candidate');
-    INSERT INTO job_offers (id, title, company, slug, apply_link, apply_email, status) VALUES
-      ('${JOB_A}', 'Développeur web', 'Acme CI', 'developpeur-web', 'https://acme.ci/postuler', 'rh@acme.ci', 'published'),
-      ('${JOB_B}', 'Comptable', 'Beta SARL', 'comptable', 'https://beta.ci/jobs', NULL, 'published');
+      ('${USER_B}', 'b@example.ci', 'Bakary', 'candidate'),
+      ('${COMPANY_A}', 'rh@acme.ci', 'Acme CI', 'company'),
+      ('${COMPANY_B}', 'rh@beta.ci', 'Beta SARL', 'company');
+    INSERT INTO candidate_profiles (user_id, city, job_title, experience_level, skills, phone, profile_visibility) VALUES
+      ('${USER_A}', 'Abidjan', 'Développeuse web', 'Senior', '["React"]', '2250700000000', 'private'),
+      ('${USER_B}', 'Bouaké', 'Comptable', 'Junior', '[]', '2250500000000', 'private');
+    INSERT INTO job_offers (id, title, company, slug, apply_link, apply_email, status, company_user_id) VALUES
+      ('${JOB_A}', 'Développeur web', 'Acme CI', 'developpeur-web', 'https://acme.ci/postuler', 'rh@acme.ci', 'published', '${COMPANY_A}'),
+      ('${JOB_B}', 'Comptable', 'Beta SARL', 'comptable', 'https://beta.ci/jobs', NULL, 'published', '${COMPANY_B}');
   `);
   db.close();
 }
@@ -545,6 +571,144 @@ async function main() {
   );
   assertEqual(malformedPatch.status, 404, 'PATCH identifiant malformé = 404');
   assert(!malformedLookup, 'identifiant malformé rejeté sans requête base');
+
+  // 12. Candidatures adressées à une entreprise.
+  console.log('\n\n12. Candidatures adressées');
+  assert(
+    isCompanyUpdatableStatus('shortlisted'),
+    'statut entreprise shortlisted accepté',
+  );
+  assert(
+    !isCompanyUpdatableStatus('sent'),
+    'statut de carnet refusé à l’entreprise',
+  );
+  assertEqual(
+    resolveApplyMethod(job({ company_user_id: COMPANY_A }), null, true),
+    'internal',
+    'offre possédée → candidature interne par défaut',
+  );
+  assertEqual(
+    resolveApplyMethod(job({ company_user_id: COMPANY_A }), 'external', true),
+    'external',
+    'le canal externe reste choisi explicitement',
+  );
+  assertEqual(
+    resolveApplyMethod(job(), null, false),
+    'external',
+    'offre historique → carnet externe inchangé',
+  );
+
+  const addressed = await ApplicationService.record({
+    userId: USER_B,
+    jobId: JOB_A,
+    applyMethod: 'internal',
+    status: 'sent',
+    resumeUrl: 'https://example.ci/cv-bakary.pdf',
+    coverLetter: 'Bonjour, je suis très motivé.',
+  });
+  assert(addressed.ok, 'candidature interne enregistrée');
+  assertEqual(
+    addressed.ok ? addressed.data.status : null,
+    'sent',
+    'candidature adressée directement « envoyée »',
+  );
+
+  const inboxA = await ApplicationService.listForCompany(COMPANY_A);
+  const inboxB = await ApplicationService.listForCompany(COMPANY_B);
+  assert(inboxA.ok && inboxA.data.some((a) => a.id === (addressed.ok ? addressed.data.id : '')), 'entreprise propriétaire reçoit la candidature');
+  assert(inboxB.ok && inboxB.data.length === 0, 'autre entreprise ne voit aucune candidature');
+
+  const first = inboxA.ok ? inboxA.data.find((a) => a.id === (addressed.ok ? addressed.data.id : '')) : undefined;
+  assertEqual(first?.candidate.name, 'Bakary', 'nom du candidat transmis');
+  assert(first?.candidate.skills.includes('React') !== true, 'le profil de A n’est pas mélangé avec B');
+  assertEqual(first?.candidate.visibility, 'private', 'profil privé par défaut');
+  assertEqual(first?.candidate.email, null, 'email masqué sans consentement');
+  assertEqual(first?.candidate.phone, null, 'téléphone masqué sans consentement');
+
+  const ownedUpdate = await ApplicationService.updateStatusForCompany(
+    addressed.ok ? addressed.data.id : '',
+    COMPANY_A,
+    'shortlisted',
+  );
+  assert(ownedUpdate.ok, 'entreprise propriétaire peut changer le statut');
+  assertEqual(
+    ownedUpdate.ok ? ownedUpdate.data.status : null,
+    'shortlisted',
+    'statut entreprise enregistré',
+  );
+
+  const foreignCompanyUpdate = await ApplicationService.updateStatusForCompany(
+    addressed.ok ? addressed.data.id : '',
+    COMPANY_B,
+    'hired',
+  );
+  assertEqual(
+    foreignCompanyUpdate.ok ? 'ok' : foreignCompanyUpdate.reason,
+    'not_found',
+    'une autre entreprise ne peut pas modifier la candidature',
+  );
+
+  // Consentement explicite : les coordonnées deviennent visibles.
+  const profileDb = new DatabaseSync(dbPath);
+  profileDb
+    .prepare("UPDATE candidate_profiles SET profile_visibility = 'recruiters' WHERE user_id = $id")
+    .run({ $id: USER_B });
+  profileDb.close();
+  __resetApplicationServiceForTests();
+  const sharedInbox = await ApplicationService.listForCompany(COMPANY_A);
+  const shared = sharedInbox.ok
+    ? sharedInbox.data.find((a) => a.id === (addressed.ok ? addressed.data.id : ''))
+    : undefined;
+  assertEqual(shared?.candidate.visibility, 'recruiters', 'visibilité recruteur prise en compte');
+  assertEqual(shared?.candidate.email, 'b@example.ci', 'email partagé après consentement');
+
+  // API entreprise : rôle, isolation et statuts.
+  const companyHandlers = createCompanyApplicationsHandlers({
+    getSessionUser: async () => null,
+  });
+  const unauthenticatedCompanyGet = await companyHandlers.GET(
+    new Request('http://localhost/api/company/applications'),
+  );
+  assertEqual(unauthenticatedCompanyGet.status, 401, 'API entreprise sans session = 401');
+
+  const candidateOnCompanyApi = createCompanyApplicationsHandlers({
+    getSessionUser: async () => session('candidate'),
+  });
+  const forbidden = await candidateOnCompanyApi.GET(
+    new Request('http://localhost/api/company/applications'),
+  );
+  assertEqual(forbidden.status, 403, 'API entreprise réservée aux entreprises');
+
+  const companyApi = createCompanyApplicationsHandlers({
+    getSessionUser: async () => session('company', COMPANY_B),
+  });
+  const companyApiGet = await companyApi.GET(
+    new Request('http://localhost/api/company/applications'),
+  );
+  assertEqual(companyApiGet.status, 200, 'API entreprise accessible à l’entreprise');
+  assertEqual(
+    (await companyApiGet.json()).total,
+    0,
+    'aucune candidature d’une autre entreprise exposée',
+  );
+
+  const badStatus = await companyApi.PATCH(
+    new Request('http://localhost/api/company/applications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ application_id: addressed.ok ? addressed.data.id : '', status: 'sent' }),
+    }),
+  );
+  assertEqual(badStatus.status, 400, 'statut de carnet refusé à l’entreprise (400)');
+
+  const foreignPatch2 = await companyApi.PATCH(
+    new Request('http://localhost/api/company/applications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ application_id: addressed.ok ? addressed.data.id : '', status: 'hired' }),
+    }),
+  );
+  assertEqual(foreignPatch2.status, 404, 'candidature d’une autre entreprise = 404');
 
   // Nettoyage.
   __resetApplicationServiceForTests();

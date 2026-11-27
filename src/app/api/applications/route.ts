@@ -3,13 +3,13 @@
  *
  *  Carnet de candidatures externes (Sprint 1).
  *
- *  • POST  — candidat connecté : enregistre une candidature « à finaliser »
- *            après vérification de l'offre (publiée, non expirée, non archivée)
- *            et de la méthode de candidature (site employeur ou e-mail).
- *            AUCUNE candidature n'est transmise par la plateforme.
- *  • GET   — candidat connecté : liste SON carnet. Le suivi entreprise n'est
- *            pas encore supporté (403 explicite) faute d'identifiant
- *            d'entreprise vérifié dans le schéma actuel.
+ *  • POST  — candidat connecté : vérifie l'offre (publiée, non expirée, non
+ *            archivée) puis enregistre la candidature.
+ *            – offre rattachée à un compte entreprise (`company_user_id`) :
+ *              candidature ADRESSÉE, transmise immédiatement (statut « sent ») ;
+ *            – sinon : carnet « à finaliser » + redirection vers l'employeur.
+ *  • GET   — candidat connecté : liste SON carnet. Le suivi des candidatures
+ *            reçues par une entreprise se fait sur /api/company/applications.
  *  • PATCH — candidat connecté : met à jour SON statut de suivi
  *            (envoyée, réponse reçue, clôturée).
  *
@@ -38,7 +38,7 @@ import {
   resolveApplyMethod,
   MAX_COVER_LETTER_LENGTH,
 } from '@/lib/applicationRules';
-import type { ApplicationRecord } from '@/lib/applicationRules';
+import type { ApplicationMethod, ApplicationRecord } from '@/lib/applicationRules';
 import { getClientIp, isRateLimited } from '@/lib/rateLimit';
 import type { JobOfferSchema } from '@/types';
 
@@ -51,9 +51,10 @@ export interface ApplicationsDeps {
   record: (input: {
     userId: string;
     jobId: string;
-    applyMethod: 'external' | 'email';
+    applyMethod: ApplicationMethod;
     resumeUrl: string | null;
     coverLetter: string | null;
+    status?: 'to_finalize' | 'sent';
   }) => Promise<ApplicationResult<ApplicationRecord>>;
   list: (
     userId: string,
@@ -229,9 +230,11 @@ export function createApplicationsHandlers(overrides: Partial<ApplicationsDeps> 
         );
       }
 
+      // Candidature adressée : l'offre est rattachée à un compte entreprise.
+      const acceptsInternal = Boolean(offer.company_user_id);
       const requestedMethod =
         typeof body.apply_method === 'string' ? body.apply_method : null;
-      const applyMethod = resolveApplyMethod(offer, requestedMethod);
+      const applyMethod = resolveApplyMethod(offer, requestedMethod, acceptsInternal);
       if (!applyMethod) {
         return NextResponse.json(
           { error: 'Cette offre ne propose aucun moyen de candidature valide.' },
@@ -245,6 +248,8 @@ export function createApplicationsHandlers(overrides: Partial<ApplicationsDeps> 
         applyMethod,
         resumeUrl,
         coverLetter,
+        // Une candidature adressée est immédiatement envoyée à l'entreprise.
+        status: applyMethod === 'internal' ? 'sent' : 'to_finalize',
       });
 
       if (!result.ok) {
@@ -265,11 +270,15 @@ export function createApplicationsHandlers(overrides: Partial<ApplicationsDeps> 
         {
           ok: true,
           message:
-            'Candidature enregistrée dans votre carnet. Finalisez-la chez l’employeur.',
+            applyMethod === 'internal'
+              ? 'Candidature transmise à l’entreprise. Suivez son statut dans votre espace.'
+              : 'Candidature enregistrée dans votre carnet. Finalisez-la chez l’employeur.',
           application: result.data,
           apply_method: applyMethod,
           redirect_url:
-            applyMethod === 'external'
+            applyMethod === 'internal'
+              ? null
+              : applyMethod === 'external'
               ? normalizeHttpUrl(offer.apply_link, 2000)
               : normalizeApplyEmail(offer.apply_email)
                 ? buildMailtoHref(

@@ -93,12 +93,16 @@ interface ResendPayload {
   attachments?: ResendAttachment[];
 }
 
+interface ResendSendResult {
+  id?: string;
+}
+
 async function sendEmail(
   to: string,
   subject: string,
   html: string,
   attachments?: ResendAttachment[],
-) {
+): Promise<ResendSendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     throw new Error('RESEND_API_KEY non configuré.');
@@ -122,7 +126,7 @@ async function sendEmail(
     const body = await response.text().catch(() => '');
     throw new Error(`Resend a répondu ${response.status} : ${body.slice(0, 300)}`);
   }
-  return response.json();
+  return (await response.json()) as ResendSendResult;
 }
 
 /** Email de réinitialisation de mot de passe (HTML français, couleurs du site). */
@@ -310,7 +314,7 @@ export interface SpontaneousApplicationEmail {
  */
 export async function sendSpontaneousApplicationEmail(
   application: SpontaneousApplicationEmail,
-): Promise<void> {
+): Promise<{ providerMessageId: string | null }> {
   const subject =
     `[TRAVAILLERENCI - CANDIDATURE SPONTANÉE] ` +
     `${application.lastName} ${application.firstName} - ${application.domain}`;
@@ -386,7 +390,9 @@ export async function sendSpontaneousApplicationEmail(
 </body>
 </html>`;
 
-  await sendEmail(SPONTANEOUS_RECIPIENT, subject, html, [
+  const result = await sendEmail(SPONTANEOUS_RECIPIENT, subject, html, [
     { filename: application.fileName, content: application.fileBase64 },
   ]);
+
+  return { providerMessageId: typeof result.id === 'string' ? result.id : null };
 }

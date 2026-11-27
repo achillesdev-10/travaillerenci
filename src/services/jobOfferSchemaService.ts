@@ -239,6 +239,13 @@ function ensureSchema(db: DatabaseSyncInstance) {
   if (!existingColumns.has('featured_until')) {
     db.exec('ALTER TABLE job_offers ADD COLUMN featured_until TEXT');
   }
+  // Migration 0042 — offre rattachée à un compte entreprise (nullable).
+  if (!existingColumns.has('company_user_id')) {
+    db.exec('ALTER TABLE job_offers ADD COLUMN company_user_id TEXT');
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_jobs_company_user ON job_offers (company_user_id);',
+  );
   db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_category ON job_offers (category);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_sector ON job_offers (sector);");
   db.exec(
@@ -296,6 +303,93 @@ function formatActivityLabel(dayKey: string): string {
 }
 
 export class JobOfferSchemaService {
+  private static ownershipSupport: boolean | null = null;
+
+  /** Vrai si la colonne `company_user_id` existe (migration 0042). */
+  static async supportsCompanyOwnership(): Promise<boolean> {
+    if (JobOfferSchemaService.ownershipSupport !== null) {
+      return JobOfferSchemaService.ownershipSupport;
+    }
+    if (!isSupabaseConfigured()) {
+      // En SQLite, la migration défensive de ensureSchema ajoute la colonne.
+      JobOfferSchemaService.ownershipSupport = true;
+      return true;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) return false;
+    const { error } = await supabase.from('job_offers').select('company_user_id').limit(1);
+    JobOfferSchemaService.ownershipSupport = !error;
+    return JobOfferSchemaService.ownershipSupport;
+  }
+
+  /**
+   * Offres d'une entreprise connectée.
+   *
+   * Le propriétaire réel est `company_user_id`. Les offres historiques (sans
+   * propriétaire) restent visibles pour le compte portant le même nom, mais
+   * elles ne donnent AUCUN accès aux candidatures adressées : ce lien n'est
+   * créé que par la création d'offre depuis l'espace entreprise.
+   */
+  static async listForCompany(
+    companyUserId: string,
+    companyName: string,
+    limit = 200,
+  ): Promise<PaginatedRows<JobOfferSchema>> {
+    const safeLimit = Math.min(Math.max(limit, 1), 500);
+
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseClient();
+      if (!supabase) return { rows: [], total: 0 };
+
+      const owned = await supabase
+        .from('job_offers')
+        .select('*')
+        .eq('company_user_id', companyUserId);
+
+      // Colonne absente (migration non appliquée) : repli sur le nom.
+      if (owned.error) {
+        const fallback = await supabase
+          .from('job_offers')
+          .select('*')
+          .ilike('company', companyName)
+          .order('created_at', { ascending: false })
+          .limit(safeLimit);
+        const rows = (fallback.data || []).map(rowToSchemaFromSupabase);
+        return { rows, total: rows.length };
+      }
+
+      const legacy = await supabase
+        .from('job_offers')
+        .select('*')
+        .is('company_user_id', null)
+        .ilike('company', companyName);
+
+      const byId = new Map<string, any>();
+      for (const row of [...(owned.data || []), ...(legacy.data || [])]) {
+        byId.set(String(row.id), row);
+      }
+      const rows = Array.from(byId.values())
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+        .slice(0, safeLimit)
+        .map(rowToSchemaFromSupabase);
+      return { rows, total: rows.length };
+    }
+
+    const db = await getDb();
+    if (!db) return { rows: [], total: 0 };
+    const rows = db
+      .prepare(
+        `SELECT * FROM job_offers
+          WHERE company_user_id = $owner
+             OR (company_user_id IS NULL AND company LIKE $name)
+          ORDER BY created_at DESC
+          LIMIT $limit`,
+      )
+      .all({ $owner: companyUserId, $name: `%${companyName}%`, $limit: safeLimit })
+      .map(rowToSchema);
+    return { rows, total: rows.length };
+  }
+
   static async list(filters: JobOfferSchemaFilters = {}): Promise<PaginatedRows<JobOfferSchema>> {
     if (isSupabaseConfigured()) return this.listSupabase(filters);
     const db = await getDb();
@@ -515,12 +609,12 @@ export class JobOfferSchemaService {
           category, sector, title, company, location, contract_type, description,
           apply_link, apply_email, deadline, source_url, source_website, status,
           seo_title, seo_description, seo_keywords, slug, is_verified,
-          created_at, updated_at
+          company_user_id, created_at, updated_at
         ) VALUES (
           $category, $sector, $title, $company, $location, $contract_type, $description,
           $apply_link, $apply_email, $deadline, $source_url, $source_website, $status,
           $seo_title, $seo_description, $seo_keywords, $slug, $is_verified,
-          datetime('now'), datetime('now')
+          $company_user_id, datetime('now'), datetime('now')
         ) RETURNING id`
       )
       .get({
@@ -542,6 +636,7 @@ export class JobOfferSchemaService {
         $seo_keywords: data.seo_keywords ? String(data.seo_keywords).trim() : null,
         $slug: data.slug ? String(data.slug).trim() : null,
         $is_verified: data.status === 'published' ? 1 : 0,
+        $company_user_id: data.company_user_id ? String(data.company_user_id) : null,
       }) as any;
     } catch (err) {
       // Contrainte d'unicité (titre + entreprise) ou autre erreur SQL :
@@ -876,6 +971,12 @@ export class JobOfferSchemaService {
       slug: data.slug ? String(data.slug).trim() : null,
       is_verified: data.status === 'published',
     };
+
+    // Colonne ajoutée par la migration 0042 : ne l'envoyer que si elle existe,
+    // pour ne pas casser une production où la migration n'est pas appliquée.
+    if (data.company_user_id && (await this.supportsCompanyOwnership())) {
+      (payload as Record<string, unknown>).company_user_id = data.company_user_id;
+    }
 
     const { data: created, error } = await supabase
       .from('job_offers')

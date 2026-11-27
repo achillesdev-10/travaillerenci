@@ -27,16 +27,13 @@ export async function GET() {
     return NextResponse.json({ error: 'Non autorisé.' }, { status: 401 });
   }
 
-  // L'entreprise est identifiée par son nom dans la table job_offers.
-  // On utilise la company name du champ `name` de la session.
-  const companyName = session.name;
-
-  const result = await JobOfferSchemaService.list({
-    company: companyName,
-    limit: 200,
-    order_by: 'created_at',
-    order_dir: 'desc',
-  });
+  // Offres possédées via `company_user_id` (migration 0042) + offres
+  // historiques portant le même nom (sans accès aux candidatures adressées).
+  const result = await JobOfferSchemaService.listForCompany(
+    session.userId,
+    session.name,
+    200,
+  );
 
   return NextResponse.json({ offers: result.rows, total: result.total });
 }
@@ -106,6 +103,8 @@ export async function POST(request: Request) {
     deadline: body.deadline?.trim() || null,
     // Offre directe : statut pending par défaut (modération admin avant publication).
     status: 'pending',
+    // Lien réel vers le compte entreprise : ouvre les candidatures adressées.
+    company_user_id: session.userId,
   };
 
   const offer = await JobOfferSchemaService.create(payload);
@@ -150,7 +149,11 @@ export async function PATCH(request: Request) {
   if (!existing) {
     return NextResponse.json({ error: 'Offre introuvable.' }, { status: 404 });
   }
-  if (existing.company !== session.name) {
+  // Propriété : identifiant du compte si l'offre en a un, sinon nom historique.
+  const ownedByCompany = existing.company_user_id
+    ? existing.company_user_id === session.userId
+    : existing.company === session.name;
+  if (!ownedByCompany) {
     return NextResponse.json({ error: 'Non autorisé à modifier cette offre.' }, { status: 403 });
   }
 

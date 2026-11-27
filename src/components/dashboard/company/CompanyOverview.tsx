@@ -55,24 +55,28 @@ export default function CompanyOverview() {
   const [offers, setOffers] = useState<OfferRow[]>([]);
   const [profile, setProfile] = useState<CompanyProfileData | null>(null);
   const [profileAvailable, setProfileAvailable] = useState(true);
+  const [applicationsTotal, setApplicationsTotal] = useState(0);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      const [jobsRes, profileRes] = await Promise.all([
+      const [jobsRes, profileRes, applicationsRes] = await Promise.all([
         fetch('/api/company/jobs', { cache: 'no-store' }).catch(() => null),
         fetch('/api/company/profile', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/company/applications?limit=1', { cache: 'no-store' }).catch(() => null),
       ]);
-      const [jobsData, profileData] = await Promise.all([
+      const [jobsData, profileData, applicationsData] = await Promise.all([
         jobsRes?.ok ? jobsRes.json().catch(() => null) : null,
         profileRes?.ok ? profileRes.json().catch(() => null) : null,
+        applicationsRes?.ok ? applicationsRes.json().catch(() => null) : null,
       ]);
       if (cancelled) return;
       setOffers(Array.isArray(jobsData?.offers) ? (jobsData.offers as OfferRow[]) : []);
       setProfile((profileData?.profile as CompanyProfileData | null) ?? null);
       setProfileAvailable(profileData?.available !== false);
+      setApplicationsTotal(Number(applicationsData?.total ?? 0));
       setLoaded(true);
     }
 
@@ -234,10 +238,10 @@ export default function CompanyOverview() {
           }
         />
         <StatCard
-          label="Candidatures internes"
-          value="—"
-          hint="Bientôt disponible"
-          tone="slate"
+          label="Candidatures reçues"
+          value={applicationsTotal}
+          hint="Postulées via TravaillerEnCi"
+          tone="rose"
           href="/dashboard/company/applications"
           icon={
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -315,18 +319,19 @@ export default function CompanyOverview() {
         <section className="rounded-3xl border border-line bg-white p-5 dark:border-slate-800 dark:bg-slate-950 sm:p-6">
           <h3 className="text-sm font-bold text-black dark:text-white">Candidatures</h3>
           <p className="mt-2 text-xs leading-relaxed text-black/60 dark:text-slate-400">
-            Le suivi des candidatures internes n’est pas encore activé. Les candidats
-            postulent directement via le lien ou l’email indiqué sur chaque offre.
+            {applicationsTotal > 0
+              ? `${applicationsTotal} candidature${applicationsTotal > 1 ? 's' : ''} reçue${applicationsTotal > 1 ? 's' : ''} sur vos offres publiées depuis cet espace. Consultez les profils, les CV et faites avancer chaque candidature.`
+              : 'Les offres publiées depuis cet espace reçoivent les candidatures directement ici. Les offres historiques continuent d’utiliser leur lien ou email.'}
           </p>
           <Link
             href="/dashboard/company/applications"
             className="mt-3 inline-flex text-[11px] font-bold text-primary hover:underline dark:text-brand-accent"
           >
-            En savoir plus →
+            {applicationsTotal > 0 ? 'Voir les candidatures →' : 'Ouvrir la boîte de réception →'}
           </Link>
           <div className="mt-4 rounded-2xl border border-line bg-surface p-3 text-[11px] text-black/60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-            Conseil : renseignez un lien de candidature fiable et une date limite réaliste
-            pour chaque offre.
+            Les coordonnées d’un candidat ne s’affichent que s’il a accepté d’être
+            visible par les recruteurs.
           </div>
         </section>
       </div>

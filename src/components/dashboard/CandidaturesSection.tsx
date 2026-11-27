@@ -157,8 +157,9 @@ export default function CandidaturesSection() {
             Mon carnet de candidatures
           </h2>
           <p className="mt-1 max-w-xl text-xs leading-relaxed text-black/60 dark:text-white/70">
-            TravaillerEnCi n’envoie pas vos candidatures. Retrouvez ici celles que
-            vous avez commencées, puis finalisez-les chez l’employeur.
+            Les offres d’entreprises présentes sur TravaillerEnCi reçoivent votre
+            candidature directement ; les autres restent à finaliser chez l’employeur.
+            Tout est suivi ici.
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-brand-soft px-3 py-1 text-[11px] font-bold text-primary dark:bg-brand/15 dark:text-brand-accent">
@@ -224,8 +225,8 @@ export default function CandidaturesSection() {
             Votre carnet est vide
           </p>
           <p className="mx-auto mt-1 max-w-sm text-xs text-black/60 dark:text-white/70">
-            Depuis une offre, cliquez sur « Postuler » : la candidature sera
-            enregistrée ici avant votre redirection vers l’employeur.
+            Depuis une offre, cliquez sur « Postuler » : votre candidature est
+            transmise à l’entreprise ou enregistrée ici avant votre redirection.
           </p>
           <Link
             href="/jobs"
@@ -262,8 +263,13 @@ export default function CandidaturesSection() {
                     <p className="mt-0.5 truncate text-xs text-black/60 dark:text-white/70">
                       {app.company || 'Entreprise inconnue'}
                     </p>
-                    <p className="mt-1 text-[11px] text-black/50 dark:text-white/50">
-                      Enregistrée le {formatDate(app.applied_at || app.created_at)}
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-black/50 dark:text-white/50">
+                      <span>Enregistrée le {formatDate(app.applied_at || app.created_at)}</span>
+                      {app.apply_method === 'internal' ? (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 font-bold text-primary dark:text-brand-accent">
+                          Transmise à l’entreprise
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                   <span
@@ -308,7 +314,7 @@ export default function CandidaturesSection() {
                     </Link>
                   )}
 
-                  {isFinalizable(app.status) ? (
+                  {isFinalizable(app.status) && app.apply_method !== 'internal' ? (
                     <button
                       type="button"
                       disabled={busy}
@@ -319,7 +325,12 @@ export default function CandidaturesSection() {
                     </button>
                   ) : null}
 
-                  {app.status === 'sent' || app.status === 'submitted' || app.status === 'reviewing' || app.status === 'shortlisted' || app.status === 'interview' ? (
+                  {app.apply_method !== 'internal' &&
+                  (app.status === 'sent' ||
+                    app.status === 'submitted' ||
+                    app.status === 'reviewing' ||
+                    app.status === 'shortlisted' ||
+                    app.status === 'interview') ? (
                     <button
                       type="button"
                       disabled={busy}

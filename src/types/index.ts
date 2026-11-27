@@ -121,6 +121,11 @@ export interface JobOfferSchema {
   /** Fin de la mise en avant (null = aucune). */
   featured_until?: string | null;
   clicks_count?: number;
+  /**
+   * Compte entreprise propriétaire de l'offre (migration 0042).
+   * `null`/absent = offre historique : candidatures externes uniquement.
+   */
+  company_user_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -140,6 +145,8 @@ export interface JobOfferSchemaFilters {
   is_archived?: boolean;
   is_expired?: boolean;
   company?: string;
+  /** Filtre par compte entreprise propriétaire (migration 0042). */
+  company_user_id?: string;
   source_website?: string;
   limit?: number;
   offset?: number;

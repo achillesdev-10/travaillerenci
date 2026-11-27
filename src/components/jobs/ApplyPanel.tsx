@@ -37,6 +37,8 @@ interface ApplyPanelProps {
   variant?: 'horizontal' | 'vertical' | 'compact';
   /** Ouvre le panneau au retour d'inscription (?postuler=1). Un seul panneau doit l'activer. */
   autoOpen?: boolean;
+  /** Offre rattachée à un compte entreprise : candidature transmise en interne. */
+  acceptsInternal?: boolean;
 }
 
 interface ProfileResume {
@@ -45,7 +47,12 @@ interface ProfileResume {
   resume_display_url?: string | null;
 }
 
-export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPanelProps) {
+export default function ApplyPanel({
+  job,
+  variant,
+  autoOpen = false,
+  acceptsInternal = false,
+}: ApplyPanelProps) {
   const [open, setOpen] = useState(false);
   const [preferredMethod, setPreferredMethod] = useState<ApplicationMethod | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -68,8 +75,12 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
   const resumeHref =
     normalizeResumeUrl(profile?.resume_display_url) ??
     normalizeResumeUrl(profile?.resume_url);
-  const availableMethod = resolveApplyMethod(job, preferredMethod);
+  const availableMethod = resolveApplyMethod(job, preferredMethod, acceptsInternal);
   const nextPath = buildApplyReturnPath(job.id);
+  const methodOptions: Array<[ApplicationMethod, string]> = [];
+  if (acceptsInternal) methodOptions.push(['internal', 'Via TravaillerEnCi']);
+  if (externalUrl) methodOptions.push(['external', 'Site de l’employeur']);
+  if (applyEmail) methodOptions.push(['email', 'Par email']);
 
   // Portail client + ouverture automatique au retour d'inscription (?postuler=1).
   // Ces états dépendent de window, indisponible au rendu serveur.
@@ -80,9 +91,9 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
     const params = new URLSearchParams(window.location.search);
     if (autoOpen && params.get('postuler') === '1' && offerOpen) {
       setOpen(true);
-      setMethod(resolveApplyMethod(job, null));
+      setMethod(resolveApplyMethod(job, null, acceptsInternal));
     }
-  }, [autoOpen, offerOpen, job]);
+  }, [autoOpen, offerOpen, job, acceptsInternal]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const close = useCallback(() => {
@@ -282,7 +293,9 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
     ? 'Offre clôturée'
     : availableMethod === 'email'
       ? 'Postuler par email'
-      : 'Postuler';
+      : acceptsInternal
+        ? 'Postuler via TravaillerEnCi'
+        : 'Postuler';
 
   const trigger = (compact = false) => (
     <button
@@ -333,7 +346,11 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                     id="apply-panel-title"
                     className="text-lg font-bold text-black dark:text-white"
                   >
-                    {recorded ? 'Candidature enregistrée' : 'Postuler à cette offre'}
+                    {recorded
+                      ? recorded.apply_method === 'internal'
+                        ? 'Candidature envoyée'
+                        : 'Candidature enregistrée'
+                      : 'Postuler à cette offre'}
                   </h2>
                   <p className="mt-1 line-clamp-2 text-xs text-black/70 dark:text-white/70">
                     {job.title} · {job.company}
@@ -362,9 +379,9 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
               </div>
 
               <p className="rounded-2xl border border-primary/20 bg-primary/5 p-3 text-[12px] leading-relaxed text-black dark:text-white">
-                TravaillerEnCi ne transmet pas votre candidature. Nous la gardons dans
-                votre carnet, puis vous êtes redirigé vers l’employeur pour la
-                finaliser.
+                {acceptsInternal
+                  ? 'Cette entreprise recrute sur TravaillerEnCi : votre profil et le CV associé lui sont transmis dès l’envoi. Vous pouvez suivre l’avancement dans votre espace.'
+                  : 'TravaillerEnCi ne transmet pas votre candidature. Nous la gardons dans votre carnet, puis vous êtes redirigé vers l’employeur pour la finaliser.'}
               </p>
 
               {error ? (
@@ -383,9 +400,11 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                       Statut : {statusLabel(recorded.status)}
                     </p>
                     <p className="mt-1 text-[12px] text-black/60 dark:text-white/70">
-                      {recorded.apply_method === 'email'
-                        ? 'Votre email de candidature est prêt. Envoyez-le depuis votre messagerie.'
-                        : 'Votre candidature est dans votre carnet. Finalisez-la sur le site de l’employeur.'}
+                      {recorded.apply_method === 'internal'
+                        ? 'Votre candidature a été transmise à l’entreprise. Son statut est mis à jour dans votre carnet de candidatures.'
+                        : recorded.apply_method === 'email'
+                          ? 'Votre email de candidature est prêt. Envoyez-le depuis votre messagerie.'
+                          : 'Votre candidature est dans votre carnet. Finalisez-la sur le site de l’employeur.'}
                     </p>
                   </div>
 
@@ -510,18 +529,13 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                     )}
                   </div>
 
-                  {externalUrl && applyEmail ? (
+                  {methodOptions.length > 1 ? (
                     <fieldset>
                       <legend className="mb-2 text-[11px] font-bold uppercase tracking-wide text-black/50 dark:text-white/60">
-                        Comment finaliser ?
+                        {acceptsInternal ? 'Comment postuler ?' : 'Comment finaliser ?'}
                       </legend>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {(
-                          [
-                            ['external', 'Site de l’employeur'],
-                            ['email', 'Par email'],
-                          ] as const
-                        ).map(([value, label]) => (
+                        {methodOptions.map(([value, label]) => (
                           <button
                             key={value}
                             type="button"
@@ -541,9 +555,13 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                     </fieldset>
                   ) : (
                     <p className="text-[12px] text-black/60 dark:text-white/70">
-                      Finalisation :{' '}
+                      {method === 'internal' ? 'Envoi :' : 'Finalisation :'}{' '}
                       <strong className="text-black dark:text-white">
-                        {method === 'email' ? 'par email' : 'sur le site de l’employeur'}
+                        {method === 'internal'
+                          ? 'directement via TravaillerEnCi'
+                          : method === 'email'
+                            ? 'par email'
+                            : 'sur le site de l’employeur'}
                       </strong>
                     </p>
                   )}
@@ -575,15 +593,17 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
                     className="w-full rounded-xl bg-primary px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary-dark disabled:opacity-50"
                   >
                     {loading
-                      ? 'Enregistrement…'
-                      : method === 'email'
-                        ? 'Enregistrer et préparer l’email'
-                        : 'Enregistrer et continuer vers l’employeur'}
+                      ? 'Envoi…'
+                      : method === 'internal'
+                        ? 'Envoyer ma candidature'
+                        : method === 'email'
+                          ? 'Enregistrer et préparer l’email'
+                          : 'Enregistrer et continuer vers l’employeur'}
                   </button>
                   <p className="text-center text-[10px] leading-relaxed text-black/50 dark:text-white/50">
-                    En continuant, vous acceptez de finaliser votre candidature
-                    directement auprès de {job.company}. TravaillerEnCi n’est pas
-                    l’employeur.
+                    {method === 'internal'
+                      ? `En continuant, votre candidature est transmise à ${job.company} qui la consulte dans son espace recruteur.`
+                      : `En continuant, vous acceptez de finaliser votre candidature directement auprès de ${job.company}. TravaillerEnCi n’est pas l’employeur.`}
                   </p>
                 </form>
               )}
@@ -635,7 +655,9 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
           <div className="flex-1 text-[13px] text-black dark:text-white sm:text-sm">
             <span className="font-semibold">Prêt à postuler ?</span>{' '}
             <span className="text-black/60 dark:text-white/70">
-              Enregistrez la candidature, puis finalisez-la chez {job.company}.
+              {acceptsInternal
+                ? `Envoyez votre candidature directement à ${job.company}.`
+                : `Enregistrez la candidature, puis finalisez-la chez ${job.company}.`}
             </span>
           </div>
           <div className="sm:w-56">{trigger()}</div>
@@ -668,15 +690,16 @@ export default function ApplyPanel({ job, variant, autoOpen = false }: ApplyPane
           <div>
             <div className="font-bold text-black dark:text-white">Postuler maintenant</div>
             <div className="text-xs text-black/60 dark:text-white/60">
-              Carnet + redirection employeur
+              {acceptsInternal ? 'Candidature transmise à l’entreprise' : 'Carnet + redirection employeur'}
             </div>
           </div>
         </div>
         {trigger()}
         <p className="mt-4 text-[11px] leading-relaxed text-black/60 dark:text-white/70">
-          Votre candidature est d’abord enregistrée dans votre carnet, puis vous
-          finalisez la démarche chez {job.company}. TravaillerEnCi n’est pas
-          l’employeur et ne participe pas au recrutement.
+          {acceptsInternal
+            ? `Votre candidature est transmise directement à ${job.company}, qui la consulte dans son espace recruteur.`
+            : `Votre candidature est d’abord enregistrée dans votre carnet, puis vous finalisez la démarche chez ${job.company}.`}{' '}
+          TravaillerEnCi n’est pas l’employeur et ne participe pas au recrutement.
         </p>
       </div>
       {modal}

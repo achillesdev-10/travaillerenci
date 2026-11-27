@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { getClientIp, isRateLimited } from '@/lib/rateLimit';
 import { isEmailConfigured, sendSpontaneousApplicationEmail } from '@/lib/email';
+import { recordSpontaneousApplication } from '@/services/spontaneousApplicationService';
 
 export const runtime = 'nodejs';
 
@@ -22,6 +24,21 @@ function text(value: FormDataEntryValue | null, max = MAX_FIELD_LENGTH): string 
 
 function isEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(value);
+}
+
+/**
+ * Journalisation structurée, sans donnée sensible : jamais de nom, d'e-mail,
+ * de téléphone ni de contenu de CV. L'identifiant permet de recouper avec la
+ * ligne de suivi et l'e-mail Resend.
+ */
+function logSpontaneous(
+  level: 'info' | 'error',
+  event: string,
+  fields: Record<string, string | number | null | undefined> = {},
+): void {
+  const line = `[spontaneous] ${JSON.stringify({ event, ...fields })}`;
+  if (level === 'error') console.error(line);
+  else console.info(line);
 }
 
 /**
@@ -138,8 +155,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const applicationId = randomUUID();
+  logSpontaneous('info', 'received', {
+    id: applicationId,
+    domain,
+    cvExtension: extension,
+    cvBytes: file.size,
+  });
+
   if (!isEmailConfigured()) {
-    console.error('[spontaneous] RESEND_API_KEY absent : envoi impossible.');
+    logSpontaneous('error', 'email_not_configured', { id: applicationId });
+    await recordSpontaneousApplication({
+      id: applicationId,
+      firstName,
+      lastName,
+      email,
+      phone,
+      city,
+      domain,
+      desiredRole,
+      experienceLevel,
+      status: 'failed',
+      errorCode: 'email_not_configured',
+    });
     return NextResponse.json(
       { error: "L'envoi des candidatures n'est pas disponible pour le moment. Réessayez plus tard." },
       { status: 503 },
@@ -155,7 +193,7 @@ export async function POST(request: NextRequest) {
     .slice(0, 80) || 'candidat';
 
   try {
-    await sendSpontaneousApplicationEmail({
+    const { providerMessageId } = await sendSpontaneousApplicationEmail({
       lastName,
       firstName,
       email,
@@ -168,14 +206,49 @@ export async function POST(request: NextRequest) {
       fileName: `${safeFileBase}-CV.${extension}`,
       fileBase64: buffer.toString('base64'),
     });
+
+    await recordSpontaneousApplication({
+      id: applicationId,
+      firstName,
+      lastName,
+      email,
+      phone,
+      city,
+      domain,
+      desiredRole,
+      experienceLevel,
+      status: 'sent',
+      providerMessageId,
+    });
+    logSpontaneous('info', 'sent', { id: applicationId, providerMessageId });
+
+    // Aucune adresse de destination dans la réponse : seule la référence de
+    // suivi est exposée au candidat.
+    return NextResponse.json({ ok: true, reference: applicationId });
   } catch (error) {
-    console.error('[spontaneous] send error:', error);
+    logSpontaneous('error', 'send_failed', {
+      id: applicationId,
+      reason:
+        error instanceof Error
+          ? error.message.replace(/[\w.+-]+@[\w.-]+/g, '[email]').slice(0, 300)
+          : 'unknown',
+    });
+    await recordSpontaneousApplication({
+      id: applicationId,
+      firstName,
+      lastName,
+      email,
+      phone,
+      city,
+      domain,
+      desiredRole,
+      experienceLevel,
+      status: 'failed',
+      errorCode: 'email_send_failed',
+    });
     return NextResponse.json(
-      { error: "L'envoi a échoué. Réessayez dans quelques instants." },
+      { error: "L'envoi a échoué. Réessayez dans quelques instants.", reference: applicationId },
       { status: 502 },
     );
   }
-
-  // Aucune adresse de destination, aucun identifiant technique dans la réponse.
-  return NextResponse.json({ ok: true });
 }

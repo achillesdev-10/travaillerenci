@@ -15,8 +15,41 @@
 export const MAX_COVER_LETTER_LENGTH = 5000;
 export const MAX_RESUME_URL_LENGTH = 500;
 
-export const APPLICATION_METHODS = ['external', 'email'] as const;
+/**
+ * `internal` : candidature adressée directement à une entreprise disposant
+ * d'un compte vérifié sur la plateforme (l'offre porte son identifiant).
+ * Les deux autres méthodes restent des candidatures « carnet » vers l'extérieur.
+ */
+export const APPLICATION_METHODS = ['external', 'email', 'internal'] as const;
 export type ApplicationMethod = (typeof APPLICATION_METHODS)[number];
+
+export const APPLICATION_METHOD_LABELS: Record<ApplicationMethod, string> = {
+  external: 'Site de l’employeur',
+  email: 'Email',
+  internal: 'Via TravaillerEnCi',
+};
+
+/**
+ * Statuts qu'une entreprise peut poser sur une candidature qu'elle a reçue.
+ * Les statuts du carnet (to_finalize, sent, closed) restent pilotés par le
+ * candidat : une entreprise ne peut pas les réécrire.
+ */
+export const COMPANY_UPDATABLE_STATUSES = [
+  'reviewing',
+  'shortlisted',
+  'interview',
+  'rejected',
+  'hired',
+] as const;
+
+export type CompanyUpdatableStatus = (typeof COMPANY_UPDATABLE_STATUSES)[number];
+
+export function isCompanyUpdatableStatus(value: unknown): value is CompanyUpdatableStatus {
+  return (
+    typeof value === 'string' &&
+    (COMPANY_UPDATABLE_STATUSES as readonly string[]).includes(value)
+  );
+}
 
 /** Statuts du carnet Sprint 1. */
 export const CARNET_APPLICATION_STATUSES = [
@@ -211,13 +244,17 @@ export function normalizeApplyEmail(value: unknown): string | null {
 export function resolveApplyMethod(
   offer: { apply_link?: string | null; apply_email?: string | null } | null | undefined,
   requested?: string | null,
+  acceptsInternal = false,
 ): ApplicationMethod | null {
   if (!offer) return null;
   const external = normalizeHttpUrl(offer.apply_link, 2000);
   const email = normalizeApplyEmail(offer.apply_email);
 
+  if (requested === 'internal' && acceptsInternal) return 'internal';
   if (requested === 'external' && external) return 'external';
   if (requested === 'email' && email) return 'email';
+  // Candidature adressée : prioritaire quand l'offre appartient à un compte.
+  if (acceptsInternal) return 'internal';
   if (external) return 'external';
   if (email) return 'email';
   return null;

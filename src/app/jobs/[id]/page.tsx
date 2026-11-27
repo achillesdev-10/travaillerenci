@@ -380,7 +380,7 @@ export default async function JobDetailPage({ params }: PageProps) {
           </div>
 
           <div className="hidden sm:block mt-6">
-            <ApplyPanel job={job} variant="horizontal" autoOpen />
+            <ApplyPanel job={job} variant="horizontal" autoOpen acceptsInternal={Boolean(job.company_user_id)} />
           </div>
         </div>
       </section>
@@ -535,10 +535,10 @@ export default async function JobDetailPage({ params }: PageProps) {
           {/* Colonne droite — CTA desktop + méta */}
           <aside className="lg:col-span-1 order-1 lg:order-2 space-y-5 lg:sticky lg:top-24 lg:self-start">
             <div className="sm:hidden">
-              <ApplyPanel job={job} variant="vertical" />
+              <ApplyPanel job={job} variant="vertical" acceptsInternal={Boolean(job.company_user_id)} />
             </div>
             <div className="hidden lg:block">
-              <ApplyPanel job={job} variant="vertical" />
+              <ApplyPanel job={job} variant="vertical" acceptsInternal={Boolean(job.company_user_id)} />
             </div>
 
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-line dark:border-slate-800 shadow-sm p-5 text-sm">
@@ -584,7 +584,7 @@ export default async function JobDetailPage({ params }: PageProps) {
         className="lg:hidden sticky bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-line dark:border-slate-800 px-3 py-3 safe-bottom"
         style={{ bottom: 'calc(4rem + 1px + env(safe-area-inset-bottom))' }}
       >
-        <ApplyPanel job={job} variant="compact" />
+        <ApplyPanel job={job} variant="compact" acceptsInternal={Boolean(job.company_user_id)} />
       </div>
     </main>
   );

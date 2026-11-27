@@ -18,12 +18,14 @@ import { randomUUID } from 'node:crypto';
 import {
   isApplicationStatus,
   isCandidateUpdatableStatus,
+  isCompanyUpdatableStatus,
   type ApplicationMethod,
   type ApplicationRecord,
   type ApplicationStatus,
   type CandidateUpdatableStatus,
 } from '@/lib/applicationRules';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
+import { normalizeProfileVisibility } from '@/lib/profileVisibility';
 
 type DatabaseSyncInstance = {
   prepare(sql: string): StatementInstance;
@@ -91,11 +93,49 @@ export interface RecordApplicationInput {
   applyMethod: ApplicationMethod;
   resumeUrl?: string | null;
   coverLetter?: string | null;
+  /**
+   * Statut initial. Une candidature adressée à une entreprise est directement
+   * « envoyée » ; une candidature externe reste « à finaliser » dans le carnet.
+   */
+  status?: 'to_finalize' | 'sent';
 }
 
 export interface ListApplicationsOptions {
   limit?: number;
   offset?: number;
+}
+
+/** Candidat tel que présenté à l'entreprise qui a reçu la candidature. */
+export interface CompanyApplicationCandidate {
+  user_id: string;
+  name: string;
+  job_title: string | null;
+  city: string | null;
+  experience_level: string | null;
+  skills: string[];
+  bio: string | null;
+  /** Consentement explicite du candidat (profil privé par défaut). */
+  visibility: 'private' | 'recruiters';
+  /** Email/téléphone : null tant que le candidat n'a pas consenti. */
+  email: string | null;
+  phone: string | null;
+  has_cv: boolean;
+}
+
+/** Candidature reçue, vue par l'entreprise propriétaire de l'offre. */
+export interface CompanyApplication {
+  id: string;
+  job_id: string;
+  job_title: string | null;
+  job_slug: string | null;
+  status: ApplicationStatus;
+  apply_method: ApplicationMethod | null;
+  cover_letter: string | null;
+  /** URL signée fraîche du CV, ou lien externe fourni par le candidat. */
+  resume_url: string | null;
+  applied_at: string;
+  updated_at: string;
+  candidate: CompanyApplicationCandidate;
 }
 
 function normalizeLimit(value: unknown, fallback = 50): number {
@@ -312,11 +352,12 @@ async function recordSqlite(
       `INSERT INTO applications
         (id, job_id, user_id, status, apply_method, resume_url, cover_letter, applied_at, updated_at, created_at)
        VALUES
-        ($id, $jobId, $userId, 'to_finalize', $applyMethod, $resumeUrl, $coverLetter, $now, $now, $now)`,
+        ($id, $jobId, $userId, $status, $applyMethod, $resumeUrl, $coverLetter, $now, $now, $now)`,
     ).run({
       $id: id,
       $jobId: input.jobId,
       $userId: input.userId,
+      $status: input.status ?? 'to_finalize',
       $applyMethod: input.applyMethod,
       $resumeUrl: input.resumeUrl ?? null,
       $coverLetter: input.coverLetter ?? null,
@@ -408,7 +449,7 @@ async function recordSupabase(
     .insert({
       job_id: input.jobId,
       user_id: input.userId,
-      status: 'to_finalize',
+      status: input.status ?? 'to_finalize',
       apply_method: input.applyMethod,
       resume_url: input.resumeUrl ?? null,
       cover_letter: input.coverLetter ?? null,
@@ -495,6 +536,308 @@ async function updateSupabase(
   return { ok: true, data: mapSupabaseRow(existing), changed: false };
 }
 
+// ---------------------------------------------------------------------------
+//  Boîte de réception entreprise — candidatures adressées uniquement
+// ---------------------------------------------------------------------------
+
+function parseStringList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String).filter(Boolean);
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/** URL signée fraîche (24 h) du CV stocké, sinon repli sur le lien snapshot. */
+async function freshCandidateCvUrl(
+  storedPath: string | null | undefined,
+  fallback: string | null | undefined,
+): Promise<string | null> {
+  if (storedPath && isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data } = await supabase.storage
+        .from('candidate-cvs')
+        .createSignedUrl(storedPath, 60 * 60 * 24);
+      if (data?.signedUrl) return data.signedUrl;
+    }
+  }
+  return fallback || null;
+}
+
+function candidateFromRow(row: any): CompanyApplicationCandidate {
+  const visibility = normalizeProfileVisibility(row.candidate_visibility);
+  // Coordonnées partagées uniquement après consentement explicite du candidat.
+  const shared = visibility === 'recruiters';
+  return {
+    user_id: String(row.user_id),
+    name: row.candidate_name || 'Candidat',
+    job_title: row.candidate_headline ?? null,
+    city: row.candidate_city ?? null,
+    experience_level: row.candidate_level ?? null,
+    skills: parseStringList(row.candidate_skills),
+    bio: row.candidate_bio ?? null,
+    visibility,
+    email: shared ? row.candidate_email ?? null : null,
+    phone: shared ? row.candidate_phone ?? null : null,
+    has_cv: Boolean(row.candidate_resume_path || row.resume_url),
+  };
+}
+
+async function mapCompanyRow(row: any): Promise<CompanyApplication> {
+  return {
+    id: String(row.id),
+    job_id: String(row.job_id),
+    job_title: row.job_title ?? null,
+    job_slug: row.job_slug ?? null,
+    status: (isApplicationStatus(row.status) ? row.status : 'to_finalize') as ApplicationStatus,
+    apply_method: asMethod(row.apply_method),
+    cover_letter: row.cover_letter ?? null,
+    resume_url: await freshCandidateCvUrl(row.candidate_resume_path, row.resume_url),
+    applied_at: String(row.applied_at ?? row.created_at ?? ''),
+    updated_at: String(row.updated_at ?? row.applied_at ?? row.created_at ?? ''),
+    candidate: candidateFromRow(row),
+  };
+}
+
+const COMPANY_APPLICATIONS_SELECT = `
+  SELECT a.*, j.title AS job_title, j.slug AS job_slug,
+         u.name AS candidate_name, u.email AS candidate_email,
+         p.job_title AS candidate_headline, p.city AS candidate_city,
+         p.experience_level AS candidate_level, p.skills AS candidate_skills,
+         p.bio AS candidate_bio, p.profile_visibility AS candidate_visibility,
+         p.phone AS candidate_phone, p.resume_storage_path AS candidate_resume_path
+    FROM applications a
+    JOIN job_offers j ON j.id = a.job_id
+    LEFT JOIN users u ON u.id = a.user_id
+    LEFT JOIN candidate_profiles p ON p.user_id = a.user_id
+`;
+
+async function listForCompanySqlite(
+  companyUserId: string,
+  options: ListApplicationsOptions,
+): Promise<ApplicationResult<CompanyApplication[]>> {
+  const db = await getDb();
+  if (!db) {
+    return { ok: false, reason: 'db_error', message: 'Base locale indisponible.' };
+  }
+  const limit = normalizeLimit(options.limit);
+  const offset = normalizeOffset(options.offset);
+  try {
+    const rows = db
+      .prepare(
+        `${COMPANY_APPLICATIONS_SELECT}
+         WHERE j.company_user_id = $owner
+         ORDER BY COALESCE(a.applied_at, a.created_at) DESC
+         LIMIT $limit OFFSET $offset`,
+      )
+      .all({ $owner: companyUserId, $limit: limit, $offset: offset }) as any[];
+    return { ok: true, data: await Promise.all(rows.map(mapCompanyRow)) };
+  } catch (err) {
+    console.error('applicationService.listForCompany SQLite error:', err);
+    return { ok: false, reason: 'db_error', message: errorMessage(err) };
+  }
+}
+
+async function listForCompanySupabase(
+  companyUserId: string,
+  options: ListApplicationsOptions,
+): Promise<ApplicationResult<CompanyApplication[]>> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { ok: false, reason: 'db_error', message: 'Supabase non configuré.' };
+  }
+  const limit = normalizeLimit(options.limit);
+  const offset = normalizeOffset(options.offset);
+
+  const jobs = await supabase
+    .from('job_offers')
+    .select('id,title,slug')
+    .eq('company_user_id', companyUserId);
+  if (jobs.error) {
+    if (isMissingSchemaError(jobs.error)) return { ok: false, reason: 'migration_required' };
+    return { ok: false, reason: 'db_error', message: jobs.error.message };
+  }
+  const jobList = (jobs.data || []) as Array<{ id: string; title: string; slug: string | null }>;
+  if (jobList.length === 0) return { ok: true, data: [] };
+
+  const { data, error } = await supabase
+    .from('applications')
+    .select('id,job_id,user_id,status,apply_method,cover_letter,resume_url,applied_at,updated_at,created_at')
+    .in('job_id', jobList.map((job) => job.id))
+    .order('applied_at', { ascending: false })
+    .range(offset, offset + limit - 1);
+
+  if (error) {
+    if (isMissingSchemaError(error)) return { ok: false, reason: 'migration_required' };
+    console.error('applicationService.listForCompany Supabase error:', error);
+    return { ok: false, reason: 'db_error', message: error.message };
+  }
+
+  const applications = (data || []) as any[];
+  if (applications.length === 0) return { ok: true, data: [] };
+
+  const userIds = Array.from(new Set(applications.map((a) => String(a.user_id))));
+  const [users, profiles] = await Promise.all([
+    supabase.from('users').select('id,name,email').in('id', userIds),
+    supabase
+      .from('candidate_profiles')
+      .select('user_id,job_title,city,experience_level,skills,bio,profile_visibility,phone,resume_storage_path')
+      .in('user_id', userIds),
+  ]);
+
+  const userMap = new Map<string, any>((users.data || []).map((u: any) => [String(u.id), u]));
+  const profileMap = new Map<string, any>(
+    (profiles.data || []).map((p: any) => [String(p.user_id), p]),
+  );
+  const jobMap = new Map(jobList.map((job) => [job.id, job]));
+
+  const rows = applications.map((application) => {
+    const job = jobMap.get(String(application.job_id));
+    const user = userMap.get(String(application.user_id));
+    const profile = profileMap.get(String(application.user_id));
+    return {
+      ...application,
+      job_title: job?.title ?? null,
+      job_slug: job?.slug ?? null,
+      candidate_name: user?.name ?? null,
+      candidate_email: user?.email ?? null,
+      candidate_headline: profile?.job_title ?? null,
+      candidate_city: profile?.city ?? null,
+      candidate_level: profile?.experience_level ?? null,
+      candidate_skills: profile?.skills ?? [],
+      candidate_bio: profile?.bio ?? null,
+      candidate_visibility: profile?.profile_visibility ?? 'private',
+      candidate_phone: profile?.phone ?? null,
+      candidate_resume_path: profile?.resume_storage_path ?? null,
+    };
+  });
+
+  return { ok: true, data: await Promise.all(rows.map(mapCompanyRow)) };
+}
+
+async function countForCompanySqlite(companyUserId: string): Promise<number> {
+  const db = await getDb();
+  if (!db) return 0;
+  try {
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS total
+           FROM applications a
+           JOIN job_offers j ON j.id = a.job_id
+          WHERE j.company_user_id = $owner`,
+      )
+      .get({ $owner: companyUserId }) as { total?: number } | undefined;
+    return Number(row?.total ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+async function countForCompanySupabase(companyUserId: string): Promise<number> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return 0;
+  const jobs = await supabase
+    .from('job_offers')
+    .select('id')
+    .eq('company_user_id', companyUserId);
+  if (jobs.error) return 0;
+  const ids = (jobs.data || []).map((job: any) => String(job.id));
+  if (ids.length === 0) return 0;
+  const { count } = await supabase
+    .from('applications')
+    .select('id', { count: 'exact', head: true })
+    .in('job_id', ids);
+  return count || 0;
+}
+
+async function updateStatusForCompanySqlite(
+  id: string,
+  companyUserId: string,
+  status: ApplicationStatus,
+): Promise<ApplicationResult<ApplicationRecord>> {
+  const db = await getDb();
+  if (!db) {
+    return { ok: false, reason: 'db_error', message: 'Base locale indisponible.' };
+  }
+  const now = new Date().toISOString();
+  try {
+    const result = db
+      .prepare(
+        `UPDATE applications
+            SET status = $status, updated_at = $now
+          WHERE id = $id
+            AND job_id IN (SELECT id FROM job_offers WHERE company_user_id = $owner)`,
+      )
+      .run({ $id: id, $owner: companyUserId, $status: status, $now: now });
+
+    const row = db
+      .prepare(
+        `${SELECT_WITH_JOB}
+          WHERE a.id = $id
+            AND a.job_id IN (SELECT id FROM job_offers WHERE company_user_id = $owner)`,
+      )
+      .get({ $id: id, $owner: companyUserId });
+    if (!row) return { ok: false, reason: 'not_found' };
+    return { ok: true, data: mapSqliteRow(row), changed: result.changes > 0 };
+  } catch (err) {
+    console.error('applicationService.updateStatusForCompany SQLite error:', err);
+    return { ok: false, reason: 'db_error', message: errorMessage(err) };
+  }
+}
+
+async function updateStatusForCompanySupabase(
+  id: string,
+  companyUserId: string,
+  status: ApplicationStatus,
+): Promise<ApplicationResult<ApplicationRecord>> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { ok: false, reason: 'db_error', message: 'Supabase non configuré.' };
+  }
+
+  const existing = await supabase
+    .from('applications')
+    .select(SUPABASE_SELECT)
+    .eq('id', id)
+    .maybeSingle();
+  if (existing.error) {
+    if (isMissingSchemaError(existing.error)) return { ok: false, reason: 'migration_required' };
+    return { ok: false, reason: 'db_error', message: existing.error.message };
+  }
+  if (!existing.data) return { ok: false, reason: 'not_found' };
+
+  const jobId = String((existing.data as any).job_id);
+  const ownership = await supabase
+    .from('job_offers')
+    .select('id')
+    .eq('id', jobId)
+    .eq('company_user_id', companyUserId)
+    .maybeSingle();
+  if (ownership.error || !ownership.data) {
+    // Offre non possédée : même réponse qu'une candidature inexistante.
+    return { ok: false, reason: 'not_found' };
+  }
+
+  const { data, error } = await supabase
+    .from('applications')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select(SUPABASE_SELECT)
+    .maybeSingle();
+  if (error) {
+    if (isMissingSchemaError(error)) return { ok: false, reason: 'migration_required' };
+    console.error('applicationService.updateStatusForCompany Supabase error:', error);
+    return { ok: false, reason: 'db_error', message: error.message };
+  }
+  return { ok: true, data: mapSupabaseRow(data) };
+}
+
 export const ApplicationService = {
   /** Enregistre une candidature externe (statut initial « à finaliser »). */
   async record(input: RecordApplicationInput): Promise<ApplicationResult<ApplicationRecord>> {
@@ -523,6 +866,37 @@ export const ApplicationService = {
     return isSupabaseConfigured()
       ? updateSupabase(id, userId, status)
       : updateSqlite(id, userId, status);
+  },
+
+  /** Candidatures reçues sur les offres réellement possédées par l'entreprise. */
+  async listForCompany(
+    companyUserId: string,
+    options: ListApplicationsOptions = {},
+  ): Promise<ApplicationResult<CompanyApplication[]>> {
+    return isSupabaseConfigured()
+      ? listForCompanySupabase(companyUserId, options)
+      : listForCompanySqlite(companyUserId, options);
+  },
+
+  /** Nombre total de candidatures reçues (borné à aucune limite d'affichage). */
+  async countForCompany(companyUserId: string): Promise<number> {
+    return isSupabaseConfigured()
+      ? countForCompanySupabase(companyUserId)
+      : countForCompanySqlite(companyUserId);
+  },
+
+  /** Statut posé par l'entreprise sur une candidature qu'elle a reçue. */
+  async updateStatusForCompany(
+    id: string,
+    companyUserId: string,
+    status: string,
+  ): Promise<ApplicationResult<ApplicationRecord>> {
+    if (!isCompanyUpdatableStatus(status)) {
+      return { ok: false, reason: 'not_found' };
+    }
+    return isSupabaseConfigured()
+      ? updateStatusForCompanySupabase(id, companyUserId, status)
+      : updateStatusForCompanySqlite(id, companyUserId, status);
   },
 };
 

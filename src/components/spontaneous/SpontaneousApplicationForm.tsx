@@ -26,6 +26,7 @@ export default function SpontaneousApplicationForm() {
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
 
   const inputClass =
@@ -51,6 +52,14 @@ export default function SpontaneousApplicationForm() {
         <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-black/70 dark:text-slate-300">
           {SUCCESS_TEXT}
         </p>
+        {reference ? (
+          <p className="mx-auto mt-4 max-w-xl rounded-xl bg-white/70 px-3 py-2 text-xs text-black/60 dark:bg-slate-900/70 dark:text-slate-300">
+            Référence de suivi :{' '}
+            <span className="select-all font-mono font-semibold text-black dark:text-white">
+              {reference}
+            </span>
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -92,6 +101,7 @@ export default function SpontaneousApplicationForm() {
       form.reset();
       setFileName(null);
       setConsent(false);
+      setReference(typeof payload?.reference === 'string' ? payload.reference : null);
       setStatus('success');
     } catch {
       setError('Serveur injoignable. Vérifiez votre connexion et réessayez.');
