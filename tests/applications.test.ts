@@ -710,6 +710,86 @@ async function main() {
   );
   assertEqual(foreignPatch2.status, 404, 'candidature d’une autre entreprise = 404');
 
+  // 13. Notification e-mail de l'entreprise.
+  console.log('\n\n13. Notification entreprise');
+  const contact = await ApplicationService.getCompanyContact(COMPANY_A);
+  assertEqual(contact?.email, 'rh@acme.ci', 'adresse du compte entreprise résolue');
+  assertEqual(contact?.name, 'Acme CI', 'nom du compte entreprise résolu');
+  assertEqual(
+    await ApplicationService.getCompanyContact(USER_A),
+    null,
+    'un compte candidat n’est pas un contact entreprise',
+  );
+
+  const notifications: Array<{
+    companyUserId: string;
+    jobTitle: string;
+    candidateName: string;
+    applicationId: string;
+  }> = [];
+  const internalHandler = createApplicationsHandlers({
+    ...baseDeps,
+    getSessionUser: async () => session('candidate', USER_B),
+    getJob: async () => job({ company_user_id: COMPANY_A }) as never,
+    record: async () => ({
+      ok: true,
+      data: { ...created.data, status: 'sent' as const, apply_method: 'internal' as const },
+    }),
+    list: async () => ({ ok: true, data: [] }),
+    updateStatus: async () => ({ ok: false, reason: 'not_found' }),
+    notifyCompany: async (input) => {
+      notifications.push(input);
+      return true;
+    },
+  });
+  const internalRes = await internalHandler.POST(
+    new Request('http://localhost/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_id: JOB_A, apply_method: 'internal' }),
+    }),
+  );
+  assertEqual(internalRes.status, 201, 'candidature adressée = 201');
+  assertEqual(notifications.length, 1, 'une notification entreprise envoyée');
+  assertEqual(
+    notifications[0]?.companyUserId,
+    COMPANY_A,
+    'notification adressée au propriétaire de l’offre',
+  );
+  assertEqual(
+    notifications[0]?.jobTitle,
+    'Développeur web',
+    'notification : titre de l’offre',
+  );
+  assertEqual(notifications[0]?.candidateName, 'B', 'notification : nom du candidat');
+
+  const failingNotifyHandler = createApplicationsHandlers({
+    ...baseDeps,
+    getSessionUser: async () => session('candidate', USER_B),
+    getJob: async () => job({ company_user_id: COMPANY_A }) as never,
+    record: async () => ({
+      ok: true,
+      data: { ...created.data, status: 'sent' as const, apply_method: 'internal' as const },
+    }),
+    list: async () => ({ ok: true, data: [] }),
+    updateStatus: async () => ({ ok: false, reason: 'not_found' }),
+    notifyCompany: async () => {
+      throw new Error('Resend a répondu 500');
+    },
+  });
+  const failingNotifyRes = await failingNotifyHandler.POST(
+    new Request('http://localhost/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_id: JOB_A, apply_method: 'internal' }),
+    }),
+  );
+  assertEqual(
+    failingNotifyRes.status,
+    201,
+    'un échec d’e-mail ne perd pas la candidature transmise',
+  );
+
   // Nettoyage.
   __resetApplicationServiceForTests();
   try {

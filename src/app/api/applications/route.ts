@@ -6,7 +6,8 @@
  *  • POST  — candidat connecté : vérifie l'offre (publiée, non expirée, non
  *            archivée) puis enregistre la candidature.
  *            – offre rattachée à un compte entreprise (`company_user_id`) :
- *              candidature ADRESSÉE, transmise immédiatement (statut « sent ») ;
+ *              candidature ADRESSÉE, transmise immédiatement (statut « sent »)
+ *              et notification e-mail de l'entreprise (non bloquante) ;
  *            – sinon : carnet « à finaliser » + redirection vers l'employeur.
  *  • GET   — candidat connecté : liste SON carnet. Le suivi des candidatures
  *            reçues par une entreprise se fait sur /api/company/applications.
@@ -40,6 +41,11 @@ import {
 } from '@/lib/applicationRules';
 import type { ApplicationMethod, ApplicationRecord } from '@/lib/applicationRules';
 import { getClientIp, isRateLimited } from '@/lib/rateLimit';
+import {
+  isEmailConfigured,
+  sendCompanyApplicationNotificationEmail,
+} from '@/lib/email';
+import { getSiteUrl } from '@/lib/site';
 import type { JobOfferSchema } from '@/types';
 
 export const runtime = 'nodejs';
@@ -66,6 +72,18 @@ export interface ApplicationsDeps {
     status: string,
   ) => Promise<ApplicationResult<ApplicationRecord>>;
   recordEvent: (input: AnalyticsEventInput) => Promise<boolean>;
+  /**
+   * Prévient l'entreprise qu'une candidature adressée vient d'être déposée.
+   * Renvoie false si l'envoi est impossible (e-mail non configuré, compte
+   * introuvable) sans jamais faire échouer la candidature elle-même.
+   */
+  notifyCompany: (input: {
+    companyUserId: string;
+    jobTitle: string;
+    candidateName: string;
+    appliedAt: string;
+    applicationId: string;
+  }) => Promise<boolean>;
   isRateLimited: (key: string, max: number, windowMs: number) => boolean;
   getClientIp: (request: Request) => string;
   now: () => Date;
@@ -83,6 +101,20 @@ const defaultDeps: ApplicationsDeps = {
   updateStatus: (id, userId, status) =>
     ApplicationService.updateStatusForUser(id, userId, status),
   recordEvent,
+  notifyCompany: async ({ companyUserId, jobTitle, candidateName, appliedAt }) => {
+    if (!isEmailConfigured()) return false;
+    const contact = await ApplicationService.getCompanyContact(companyUserId);
+    if (!contact) return false;
+    await sendCompanyApplicationNotificationEmail({
+      to: contact.email,
+      companyName: contact.name,
+      jobTitle,
+      candidateName,
+      appliedAt,
+      inboxUrl: `${getSiteUrl()}/dashboard/company/applications`,
+    });
+    return true;
+  },
   isRateLimited,
   getClientIp,
   now: () => new Date(),
@@ -265,6 +297,28 @@ export function createApplicationsHandlers(overrides: Partial<ApplicationsDeps> 
         offer.id,
         buildJobPath(offer.id),
       );
+
+      // Notification e-mail de l'entreprise : la candidature est déjà
+      // enregistrée, un échec d'envoi ne doit jamais la faire perdre.
+      if (applyMethod === 'internal' && offer.company_user_id) {
+        try {
+          await deps.notifyCompany({
+            companyUserId: offer.company_user_id,
+            jobTitle: offer.title,
+            candidateName: session.name || 'Un candidat',
+            appliedAt: result.data.applied_at,
+            applicationId: result.data.id,
+          });
+        } catch (err) {
+          console.error('[applications] notification entreprise échouée:', {
+            applicationId: result.data.id,
+            reason:
+              err instanceof Error
+                ? err.message.replace(/[\w.+-]+@[\w.-]+/g, '[email]').slice(0, 300)
+                : 'unknown',
+          });
+        }
+      }
 
       return NextResponse.json(
         {

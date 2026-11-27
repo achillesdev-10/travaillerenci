@@ -756,6 +756,39 @@ async function countForCompanySupabase(companyUserId: string): Promise<number> {
   return count || 0;
 }
 
+/** Contact d'un compte entreprise, utilisé pour la notification e-mail. */
+export interface CompanyContact {
+  email: string;
+  name: string;
+}
+
+async function getCompanyContactSqlite(companyUserId: string): Promise<CompanyContact | null> {
+  const db = await getDb();
+  if (!db) return null;
+  try {
+    const row = db
+      .prepare("SELECT email, name FROM users WHERE id = $id AND role = 'company'")
+      .get({ $id: companyUserId }) as { email?: string; name?: string } | undefined;
+    if (!row?.email) return null;
+    return { email: String(row.email), name: String(row.name ?? '') };
+  } catch {
+    return null;
+  }
+}
+
+async function getCompanyContactSupabase(companyUserId: string): Promise<CompanyContact | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('users')
+    .select('email,name')
+    .eq('id', companyUserId)
+    .eq('role', 'company')
+    .maybeSingle();
+  if (error || !data?.email) return null;
+  return { email: String(data.email), name: String(data.name ?? '') };
+}
+
 async function updateStatusForCompanySqlite(
   id: string,
   companyUserId: string,
@@ -883,6 +916,16 @@ export const ApplicationService = {
     return isSupabaseConfigured()
       ? countForCompanySupabase(companyUserId)
       : countForCompanySqlite(companyUserId);
+  },
+
+  /**
+   * Adresse e-mail du compte entreprise propriétaire d'une offre, pour la
+   * notification de nouvelle candidature. Null si le compte est introuvable.
+   */
+  async getCompanyContact(companyUserId: string): Promise<CompanyContact | null> {
+    return isSupabaseConfigured()
+      ? getCompanyContactSupabase(companyUserId)
+      : getCompanyContactSqlite(companyUserId);
   },
 
   /** Statut posé par l'entreprise sur une candidature qu'elle a reçue. */
