@@ -112,6 +112,12 @@ export default function ActualitesPublicClient({
     });
   }, [articles, category, keyword]);
 
+  // N'afficher que les catégories réellement représentées par les contenus.
+  const availableCategories = useMemo(() => {
+    const present = new Set(articles.map((article) => article.category));
+    return NEWS_CATEGORIES.filter((item) => present.has(item.value));
+  }, [articles]);
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -158,12 +164,12 @@ export default function ActualitesPublicClient({
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-orange-600 dark:text-orange-400">
                 TravaillerEnCi · Actualités
               </p>
-              <h1 className="mt-2 font-[var(--font-display)] text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
-                L&apos;actualité qui éclaire votre carrière
+              <h1 className="mt-2 font-[var(--font-display)] text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
+                Actualités
               </h1>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:mt-3 sm:text-base dark:text-slate-300">
-                Emploi, formation, économie et opportunités en Côte d&apos;Ivoire
-                et en Afrique — vérifié, hiérarchisé et mis à jour en continu.
+                Les informations et opportunités qui font bouger la Côte d&apos;Ivoire et
+                l&apos;Afrique.
               </p>
             </div>
             <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center sm:gap-4 sm:border-0 sm:bg-transparent sm:p-0 sm:text-right dark:border-slate-800 dark:bg-slate-950/50 sm:dark:bg-transparent">
@@ -228,7 +234,7 @@ export default function ActualitesPublicClient({
             >
               Tout
             </button>
-            {NEWS_CATEGORIES.map((item) => (
+            {availableCategories.map((item) => (
               <button
                 key={item.value}
                 type="button"

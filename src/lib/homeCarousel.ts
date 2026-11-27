@@ -17,6 +17,7 @@ import type { Exam } from '@/types/exam';
 import type { BlogPost } from '@/types/blog';
 import { getSiteHostname } from '@/lib/site';
 import { IMAGES, jobDefaultImage, examDefaultImage } from '@/lib/images';
+import { formatDateShort } from '@/lib/utils';
 
 export interface CarouselSlide {
   id: string;
@@ -26,6 +27,12 @@ export interface CarouselSlide {
   type: 'offre' | 'stage' | 'bourse' | 'concours' | 'blog';
   image: string | null;
   sourceUrl: string | null;
+  /** Métadonnées affichées sur la carte (offres uniquement). */
+  company?: string;
+  location?: string;
+  contract?: string;
+  /** Date de publication déjà formatée côté serveur. */
+  publishedAt?: string;
   fallback: {
     domain: string;
     initial: string;
@@ -195,6 +202,10 @@ export async function buildCarouselSlides(
       // Image par défaut par catégorie (les annonces scrapées n'ont pas d'image)
       image: jobDefaultImage(job.category),
       sourceUrl: job.source_url || job.apply_link,
+      company: job.company || undefined,
+      location: job.location || undefined,
+      contract: job.contract_type || undefined,
+      publishedAt: job.created_at ? formatDateShort(job.created_at) : undefined,
       fallback: fallbackFor(job.source_url || job.apply_link, job.title, i),
     });
   }

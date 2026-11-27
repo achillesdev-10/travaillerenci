@@ -18,6 +18,9 @@ import OffersGrid from '@/components/home/OffersGrid';
 import ForumSection from '@/components/home/ForumSection';
 import SocialLinks from '@/components/layout/SocialLinks';
 import { buildCarouselSlides } from '@/lib/homeCarousel';
+import { getDailyOffer, todayKey } from '@/lib/dailyOffer';
+import { getJobThumbnail } from '@/lib/jobThumbnails';
+import { formatDate, truncate } from '@/lib/utils';
 import { IMAGES, LOCAL_IMAGES } from '@/lib/images';
 import { NEWS_CATEGORY_LABELS } from '@/lib/news/categories';
 import { getSiteUrl } from '@/lib/site';
@@ -159,6 +162,76 @@ const QUICK_LINKS = [
   },
 ];
 
+/** Accès rapides de la hero : les six portes d'entrée principales du site. */
+const HERO_SHORTCUTS = [
+  {
+    label: 'Offres d\u2019emploi',
+    desc: 'CDI, CDD, prestation',
+    href: '/jobs',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="7" width="20" height="14" rx="2" />
+        <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+      </svg>
+    ),
+  },
+  {
+    label: 'Stages',
+    desc: 'Étudiants & jeunes diplômés',
+    href: '/stages',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+        <path d="M6 12v5c0 1 2.7 3 6 3s6-2 6-3v-5" />
+      </svg>
+    ),
+  },
+  {
+    label: 'Concours',
+    desc: 'Fonction publique ivoirienne',
+    href: '/concours',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 21h18" />
+        <path d="M4 21V10l8-6 8 6v11" />
+        <path d="M9 21v-6h6v6" />
+      </svg>
+    ),
+  },
+  {
+    label: 'Actualités',
+    desc: 'Côte d\u2019Ivoire & Afrique',
+    href: '/actualites',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0V9" />
+        <path d="M10 7h8M10 11h8M10 15h5" />
+      </svg>
+    ),
+  },
+  {
+    label: 'Conseils professionnels',
+    desc: 'CV, entretien, carrière',
+    href: '/blog',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M15 12h-5M15 8h-5M8 3h5.6a1 1 0 0 1 .7.3l3.4 3.4a1 1 0 0 1 .3.7V21a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+      </svg>
+    ),
+  },
+  {
+    label: 'Mon espace candidat',
+    desc: 'Profil, CV et candidatures',
+    href: '/dashboard/candidate',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0" />
+      </svg>
+    ),
+  },
+];
+
 // Secteurs populaires mis en avant sur la home (photos + comptage approximatif
 // fourni par le service — basé sur les filtres du moteur de recherche).
 // Secteurs populaires mis en avant sur la home — le mot-clé `q` est celui
@@ -210,9 +283,10 @@ export default async function HomePage() {
   // vers /jobs?q=… (recherche canonique du site, cf. JSON-LD SearchAction).
   // Motivation : toute lecture de `searchParams` rendait la page dynamique
   // et re-rendait tout le HTML à chaque visite (quota CPU 94 %).
-  const [jobs, examRows, blogRows, bourseRows, articleRows] = await Promise.all([
+  const [jobs, examRows, blogRows, bourseRows, articleRows, dailyOffer] = await Promise.all([
     getCachedJobs({
       status: 'published',
+      is_expired: false,
       limit: 60,
       order_by: 'created_at',
       order_dir: 'desc',
@@ -247,6 +321,7 @@ export default async function HomePage() {
       order_dir: 'desc',
       fields: 'card',
     }),
+    getDailyOffer(todayKey()),
   ]);
 
   const { rows: jobsList, total } = jobs;
@@ -337,123 +412,191 @@ export default async function HomePage() {
       {/* ======================================================================== */}
       <ActualitesTicker items={actualiteTickerItems} />
       {/* ======================================================================== */}
-      {/*   HERO — compact, fond coloré doux                                        */}
+      {/*   HERO — vitrine de recrutement moderne (identité ivoirienne)            */}
       {/* ======================================================================== */}
-      <section className="relative overflow-hidden border-b border-line bg-brand-soft/50 pt-6 pb-6 sm:pt-10 sm:pb-10 dark:border-slate-800 dark:bg-slate-900">
-        <div className="container mx-auto px-4 relative z-10 max-w-5xl">
-          <div className="max-w-3xl mx-auto">
-            <div className="text-center animate-fade-in-up">
-              <div className="inline-flex items-center gap-2 bg-primary/10 text-primary dark:text-brand-accent px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold mb-3">
+      <section className="relative overflow-hidden border-b border-line bg-gradient-to-br from-brand-soft via-white to-orange-50 pt-8 pb-8 sm:pt-14 sm:pb-14 dark:border-slate-800 dark:from-slate-900 dark:via-slate-950 dark:to-slate-900">
+        {/* Décor discret : halos aux couleurs ivoiriennes, purement décoratifs. */}
+        <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -left-20 h-64 w-64 rounded-full bg-orange-400/10 blur-3xl" />
+
+        <div className="container relative z-10 mx-auto max-w-6xl px-4">
+          <div className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-10">
+            <div className="animate-fade-in-up">
+              <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-primary/20 bg-white/80 px-3 py-1.5 text-[11px] font-semibold text-primary shadow-sm backdrop-blur dark:border-primary/30 dark:bg-slate-900/80 dark:text-brand-accent sm:text-xs">
                 <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
                 </span>
-                Plateforme 100% ivoirienne
+                <span className="truncate">
+                  La plateforme emploi qui vous rapproche des opportunités en Côte d&apos;Ivoire
+                </span>
               </div>
 
-              <h1 className="text-[24px] leading-[1.15] sm:text-4xl lg:text-[42px] font-extrabold mb-2 sm:mb-3 font-[var(--font-display)] text-black dark:text-white">
-                TravaillerEn<span className="text-primary">Ci</span>
-                <span className="block text-black dark:text-white text-[19px] sm:text-2xl lg:text-[28px] mt-0.5 sm:mt-1">
-                  Trouvez un job qui <span className="text-primary">vaut le coup</span>
-                </span>
+              <h1 className="mt-4 font-[var(--font-display)] text-[27px] font-extrabold leading-[1.12] tracking-tight text-black dark:text-white sm:text-4xl lg:text-[44px]">
+                Votre prochaine opportunité{' '}
+                <span className="text-primary">professionnelle</span> commence ici.
               </h1>
 
-              <p className="text-[13.5px] sm:text-base text-black/75 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
-                Des <strong className="text-black dark:text-white">offres vérifiées</strong>, des
-                entreprises de confiance, et zéro spam. Postulez simplement — on s&apos;occupe du
-                reste.
+              <p className="mt-3 max-w-xl text-[13.5px] leading-relaxed text-black/75 dark:text-slate-300 sm:text-base">
+                Découvrez des offres d&apos;emploi, stages, concours et opportunités
+                professionnelles partout en Côte d&apos;Ivoire. Trouvez votre prochaine
+                opportunité et donnez une nouvelle dimension à votre carrière.
               </p>
 
-              {/* Ce que la plateforme fait pour vous (§18) — offres, stages,
-                  recherche, alertes, CV, profil candidat. */}
-              <ul
-                aria-label="Ce que vous pouvez faire sur TravaillerEnCi"
-                className="mt-3 flex flex-wrap items-center justify-center gap-1.5"
-              >
-                {[
-                  { label: 'Offres', href: '/jobs' },
-                  { label: 'Stages', href: '/stages' },
-                  { label: 'Recherche', href: '/jobs' },
-                  { label: 'Alertes emploi', href: '/dashboard/candidate' },
-                  { label: 'Mon CV', href: '/generateur-de-cv' },
-                  { label: 'Profil candidat', href: '/register' },
-                ].map((feature) => (
-                  <li key={feature.label}>
-                    <Link
-                      href={feature.href}
-                      className="inline-flex items-center rounded-full border border-line bg-white px-3 py-1.5 text-[12px] sm:text-[13px] font-semibold text-black transition-colors hover:border-primary/40 hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    >
-                      {feature.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              {/* Moteur de recherche existant — rendu serveur, élément LCP. */}
+              <div className="mt-5 max-w-xl sm:mt-6">
+                <SearchBar targetPath="/jobs" />
+              </div>
 
-              {/* CTA principal — de visiteur à compte (§18) */}
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 sm:mt-5 sm:gap-3">
+              <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
                 <Link
-                  href="/register"
-                  className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-bold text-white transition-colors hover:bg-primary-dark sm:px-5 sm:py-3 sm:text-sm"
+                  href="/jobs"
+                  className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-bold text-white shadow-lg shadow-primary/20 transition-colors hover:bg-primary-dark sm:px-5 sm:py-3 sm:text-sm"
                 >
-                  Créer mon profil
+                  Explorer les offres
                   <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M5 12h14" />
                     <path d="m12 5 7 7-7 7" />
                   </svg>
                 </Link>
                 <Link
-                  href="/jobs"
+                  href="/register"
                   className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-[13px] font-bold text-black transition-colors hover:border-primary/50 hover:text-primary sm:px-5 sm:py-3 sm:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 >
-                  Voir les offres
-                </Link>
-                <Link
-                  href="/jobs/today"
-                  className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-[13px] font-bold text-black transition-colors hover:border-primary/50 hover:text-primary sm:px-5 sm:py-3 sm:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                >
-                  Offres du jour
+                  Créer mon profil candidat
                 </Link>
               </div>
-            </div>
-          </div>
 
-          {/* Barre de recherche pleine largeur — rendue dans le HTML initial
-              (pas de Suspense : la barre est l'élément LCP et ne doit pas
-              dépendre de l'hydratation pour s'afficher) */}
-          <div className="mt-5 sm:mt-7 max-w-2xl mx-auto">
-            <SearchBar targetPath="/jobs" />
-
-            <div className="mt-4 sm:mt-5 flex flex-wrap items-center justify-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-black dark:text-white">
-              <Stat
-                icon={
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-brand">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                }
-                label="Offres vérifiées"
-              />
-              <Stat
-                icon={
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-500">
-                    <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />
-                  </svg>
-                }
-                label="Réponse rapide"
-              />
-              <Stat
-                icon={
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-primary">
-                    <circle cx="12" cy="12" r="10" />
-                    <circle cx="12" cy="12" r="4" />
-                    <path d="M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20ZM2 12h20" />
-                  </svg>
-                }
-                label="100% Côte d'Ivoire"
-              />
+              <div className="mt-5 flex flex-wrap items-center gap-2 text-[11px] text-black dark:text-white sm:gap-3 sm:text-xs">
+                <Stat
+                  icon={
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-brand">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  }
+                  label="Offres vérifiées"
+                />
+                <Stat
+                  icon={
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-500">
+                      <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />
+                    </svg>
+                  }
+                  label="Réponse rapide"
+                />
+                <Stat
+                  icon={
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-primary">
+                      <circle cx="12" cy="12" r="10" />
+                      <circle cx="12" cy="12" r="4" />
+                      <path d="M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20ZM2 12h20" />
+                    </svg>
+                  }
+                  label="100% Côte d'Ivoire"
+                />
+              </div>
             </div>
+
+            {/* Accès rapides — les 6 portes d'entrée historiques, regroupées. */}
+            <nav
+              aria-label="Accès rapides"
+              className="rounded-2xl border border-line bg-white/85 p-3 shadow-xl shadow-primary/5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 sm:p-4"
+            >
+              <p className="px-1 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-black/50 dark:text-slate-400">
+                Accès rapides
+              </p>
+              <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {HERO_SHORTCUTS.map((item) => (
+                  <li key={item.label}>
+                    <Link
+                      href={item.href}
+                      className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-brand-soft dark:hover:bg-slate-800"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary [&_svg]:h-4 [&_svg]:w-4">
+                        <span aria-hidden="true">{item.icon}</span>
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12.5px] font-bold text-black group-hover:text-primary dark:text-white">
+                          {item.label}
+                        </span>
+                        <span className="block truncate text-[10.5px] text-black/55 dark:text-slate-400">
+                          {item.desc}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </div>
         </div>
       </section>
+
+      {/* ======================================================================== */}
+      {/*   L'OFFRE DU JOUR — sélection stable, mise en cache, jamais fictive      */}
+      {/* ======================================================================== */}
+      {dailyOffer ? (
+        <section className="container mx-auto mt-8 max-w-6xl px-4 sm:mt-10">
+          <div className="relative overflow-hidden rounded-3xl bg-slate-950 text-white shadow-xl shadow-primary/10 ring-1 ring-primary/25">
+            <div className="grid lg:grid-cols-[0.9fr_1.1fr]">
+              <div className="relative h-48 overflow-hidden bg-slate-800 sm:h-60 lg:h-full lg:min-h-[300px]">
+                <CoverImage
+                  src={getJobThumbnail(dailyOffer)}
+                  alt={dailyOffer.title}
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent lg:bg-gradient-to-r" />
+                <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-wide text-white shadow-lg">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
+                  Offre du jour
+                </span>
+              </div>
+
+              <div className="flex flex-col justify-center p-5 sm:p-8">
+                <h2 className="font-[var(--font-display)] text-xl font-extrabold leading-tight text-white sm:text-3xl">
+                  {dailyOffer.title}
+                </h2>
+                <p className="mt-2 text-sm font-semibold text-brand-accent">
+                  {dailyOffer.company}
+                  {dailyOffer.location ? (
+                    <span className="text-white/70"> · {dailyOffer.location}</span>
+                  ) : null}
+                </p>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="inline-flex items-center rounded-full bg-white/10 px-2.5 py-1 text-white">
+                    {dailyOffer.contract_type}
+                  </span>
+                  {dailyOffer.deadline ? (
+                    <span className="inline-flex items-center rounded-full bg-orange-500/20 px-2.5 py-1 text-orange-200">
+                      Candidature avant le {formatDate(dailyOffer.deadline)}
+                    </span>
+                  ) : null}
+                </div>
+
+                {dailyOffer.description ? (
+                  <p className="mt-3 text-[13px] leading-relaxed text-white/75 sm:text-sm line-clamp-3">
+                    {truncate(dailyOffer.description, 260)}
+                  </p>
+                ) : null}
+
+                <div className="mt-5">
+                  <Link
+                    href={`/jobs/${dailyOffer.id}`}
+                    className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-slate-950 transition-colors hover:bg-brand-soft"
+                  >
+                    Découvrir cette offre
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M5 12h14" />
+                      <path d="m12 5 7 7-7 7" />
+                    </svg>
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       {/* ======================================================================== */}
       {/*   OFFRE À LA UNE — juste après la recherche : les offres tout de suite    */}
@@ -715,6 +858,49 @@ export default async function HomePage() {
       {/*   FORUM / Q&A — questions de la communauté (bas de page)                 */}
       {/* ======================================================================== */}
       <ForumSection />
+
+      {/* ======================================================================== */}
+      {/*   CANDIDATURE SPONTANÉE — réserve de profils pour les entreprises        */}
+      {/* ======================================================================== */}
+      <section className="container mx-auto px-4 pb-16 max-w-6xl sm:pb-24">
+        <div className="relative overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-br from-brand-soft via-white to-orange-50 p-6 dark:border-primary/30 dark:from-slate-900 dark:via-slate-950 dark:to-slate-900 sm:p-10">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
+          <div className="relative grid gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary dark:text-brand-accent">
+                Candidature spontanée
+              </p>
+              <h2 className="mt-1.5 font-[var(--font-display)] text-xl font-extrabold leading-tight text-black dark:text-white sm:text-2xl">
+                Pas encore trouvé votre emploi idéal ? Faites-vous connaître !
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-black/70 dark:text-slate-300">
+                Toutes les opportunités ne sont pas toujours publiées. Envoyez-nous votre CV et
+                présentez votre profil professionnel. Nous pourrons ainsi prendre connaissance de
+                votre candidature et vous considérer pour de futures opportunités correspondant à
+                votre profil.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col lg:items-stretch">
+              <Link
+                href="/candidature-spontanee"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-primary/20 transition-colors hover:bg-primary-dark"
+              >
+                Envoyer mon CV spontanément
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
+              </Link>
+              <Link
+                href="/dashboard/candidate/profile"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-5 py-3 text-sm font-bold text-black transition-colors hover:border-primary/40 hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                Compléter mon profil
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* ======================================================================== */}
       {/*   SUIVEZ-NOUS — réseaux sociaux du moment                                */}

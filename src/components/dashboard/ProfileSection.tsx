@@ -106,7 +106,7 @@ function toEducations(value: unknown): EducationItem[] {
  * Section « Mon profil » du dashboard candidat : identité professionnelle,
  * critères d'alertes et indicateur de complétion (master prompt §9).
  */
-export default function ProfileSection() {
+export default function ProfileSection({ onSaved }: { onSaved?: () => void } = {}) {
   const [profile, setProfile] = useState<Profile>(INITIAL);
   const [email, setEmail] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -286,6 +286,7 @@ export default function ProfileSection() {
       }
       setSaved(true);
       setTimeout(() => setSaved(false), 4000);
+      onSaved?.();
     } catch {
       setError('Serveur injoignable. Réessayez.');
     } finally {

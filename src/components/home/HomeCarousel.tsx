@@ -145,8 +145,22 @@ export default function HomeCarousel({ slides }: { slides: CarouselSlide[] }) {
                   {s.title}
                 </h3>
                 <p className="mt-1 text-xs sm:text-sm text-gray-200/90 truncate">{s.subtitle}</p>
+                {(s.contract || s.publishedAt) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-gray-100">
+                    {s.contract && (
+                      <span className="inline-flex items-center rounded-full bg-white/15 px-2 py-0.5 backdrop-blur">
+                        {s.contract}
+                      </span>
+                    )}
+                    {s.publishedAt && (
+                      <span className="inline-flex items-center rounded-full bg-white/15 px-2 py-0.5 backdrop-blur">
+                        Publié le {s.publishedAt}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black transition-transform group-hover:gap-2.5">
-                  Découvrir
+                  {s.type === 'concours' || s.type === 'blog' ? 'Découvrir' : "Voir l'offre"}
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
                     <path d="M5 12h14" />
                     <path d="m12 5 7 7-7 7" />
