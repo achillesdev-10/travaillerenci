@@ -18,16 +18,18 @@ interface SearchBarProps {
    * page d'accueil passe '/jobs' pour rester statique/ISR — la recherche
    * canonique du site est /jobs?q=… (JSON-LD SearchAction). */
   targetPath?: string;
+  /** Variante 2 lignes (mot-clé puis filtres + bouton), pour les zones étroites. */
+  stacked?: boolean;
   onSearch?: (filters: { q: string; city: string; contract: string }) => void;
 }
 
 const CITY_OPTIONS = [
-  { value: '', label: 'Toutes les villes' },
+  { value: '', label: 'Toutes villes' },
   ...REGIONS_CI.map((r) => ({ value: r.name, label: r.name })),
 ];
 
 const CONTRACT_OPTIONS = [
-  { value: '', label: 'Tous les contrats' },
+  { value: '', label: 'Tous contrats' },
   ...JOB_TYPES.map((t) => ({ value: t.value, label: t.label })),
 ];
 
@@ -64,6 +66,7 @@ export default function SearchBar({
   initialContract = '',
   searchQuery = '',
   targetPath,
+  stacked = false,
   onSearch,
 }: SearchBarProps) {
   const router = useRouter();
@@ -158,11 +161,11 @@ export default function SearchBar({
     >
       <div className={cn(
         'grid gap-3',
-        compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-12'
+        stacked ? 'grid-cols-1 sm:grid-cols-3' : (compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-12')
       )}>
         <div className={cn(
-          'relative flex items-stretch',
-          compact ? '' : 'md:col-span-6'
+          'relative flex min-w-0 items-stretch',
+          stacked ? 'sm:col-span-3' : (compact ? '' : 'md:col-span-5')
         )}>
           <label htmlFor="search-keyword" className="sr-only">Mot-clé (poste, compétence, entreprise)</label>
           <span className="flex items-center justify-center pl-3 sm:pl-4 text-black/50 pointer-events-none">
@@ -185,7 +188,10 @@ export default function SearchBar({
           />
         </div>
 
-        <div className={cn('grid grid-cols-2 gap-2 sm:gap-3', compact ? '' : 'md:col-span-4')}>
+        <div className={cn(
+          'grid min-w-0 grid-cols-2 gap-2 sm:gap-3',
+          stacked ? 'sm:col-span-2' : (compact ? '' : 'md:col-span-4')
+        )}>
           <div className="relative">
             <label htmlFor="search-city" className="sr-only">Ville / Localisation</label>
             <select
@@ -196,7 +202,7 @@ export default function SearchBar({
                 setLocation(e.target.value);
                 pushFilters(keyword, e.target.value, contract);
               }}
-              className="w-full appearance-none pl-10 sm:pl-11 pr-8 py-3 sm:py-3.5 rounded-xl bg-brand-soft/60 border border-transparent focus:bg-white focus:border-primary/40 focus:ring-2 focus:ring-primary/15 outline-none text-[13px] sm:text-sm text-black"
+              className="w-full appearance-none pl-9 sm:pl-11 pr-7 sm:pr-8 py-3 sm:py-3.5 rounded-xl bg-brand-soft/60 border border-transparent focus:bg-white focus:border-primary/40 focus:ring-2 focus:ring-primary/15 outline-none text-[13px] sm:text-sm text-black"
             >
               {CITY_OPTIONS.map((opt) => (
                 <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
@@ -225,7 +231,7 @@ export default function SearchBar({
                 setContract(e.target.value);
                 pushFilters(keyword, location, e.target.value);
               }}
-              className="w-full appearance-none pl-10 sm:pl-11 pr-8 py-3 sm:py-3.5 rounded-xl bg-brand-soft/60 border border-transparent focus:bg-white focus:border-primary/40 focus:ring-2 focus:ring-primary/15 outline-none text-[13px] sm:text-sm text-black"
+              className="w-full appearance-none pl-9 sm:pl-11 pr-7 sm:pr-8 py-3 sm:py-3.5 rounded-xl bg-brand-soft/60 border border-transparent focus:bg-white focus:border-primary/40 focus:ring-2 focus:ring-primary/15 outline-none text-[13px] sm:text-sm text-black"
             >
               {CONTRACT_OPTIONS.map((opt) => (
                 <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
@@ -247,11 +253,11 @@ export default function SearchBar({
           </div>
         </div>
 
-        <div className={cn(compact ? '' : 'md:col-span-2')}>
+        <div className={cn('min-w-0', stacked ? 'sm:col-span-1' : (compact ? '' : 'md:col-span-3'))}>
           <button
             type="submit"
             disabled={isPending}
-            className="relative w-full inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-primary hover:bg-primary-dark active:bg-primary-dark/95 text-white font-semibold text-sm sm:text-base shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 transition-all disabled:opacity-60"
+            className="relative w-full inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-3 sm:py-3.5 rounded-xl bg-primary hover:bg-primary-dark active:bg-primary-dark/95 text-white font-semibold text-sm sm:text-base whitespace-nowrap shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 transition-all disabled:opacity-60"
           >
             {isPending ? (
               <svg className="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -259,7 +265,7 @@ export default function SearchBar({
                 <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
               </svg>
             ) : (
-              <svg className="w-5 h-5 hidden sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg className="hidden h-5 w-5 lg:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
               </svg>

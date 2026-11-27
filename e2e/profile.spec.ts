@@ -14,6 +14,10 @@ test.describe('Profil candidat (§36)', () => {
   }) => {
     await registerCandidate(page);
 
+    const editButton = page.getByRole('button', { name: /Modifier mon profil/ }).first();
+    await expect(editButton).toBeVisible({ timeout: 20_000 });
+    await editButton.click();
+
     const profileCard = page.locator('form', {
       has: page.getByRole('heading', { name: 'Mon profil candidat' }),
     });
@@ -37,6 +41,10 @@ test.describe('Profil candidat (§36)', () => {
 
   test('profil complet : les 11 critères sont remplis à 100 %', async ({ page }) => {
     await registerCandidate(page);
+
+    const editButton = page.getByRole('button', { name: /Modifier mon profil/ }).first();
+    await expect(editButton).toBeVisible({ timeout: 20_000 });
+    await editButton.click();
 
     const profileCard = page.locator('form', {
       has: page.getByRole('heading', { name: 'Mon profil candidat' }),

@@ -421,7 +421,7 @@ export default async function HomePage() {
 
         <div className="container relative z-10 mx-auto max-w-6xl px-4">
           <div className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-10">
-            <div className="animate-fade-in-up">
+            <div className="min-w-0 animate-fade-in-up">
               <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-primary/20 bg-white/80 px-3 py-1.5 text-[11px] font-semibold text-primary shadow-sm backdrop-blur dark:border-primary/30 dark:bg-slate-900/80 dark:text-brand-accent sm:text-xs">
                 <span className="relative flex h-2 w-2 shrink-0">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
@@ -444,8 +444,8 @@ export default async function HomePage() {
               </p>
 
               {/* Moteur de recherche existant — rendu serveur, élément LCP. */}
-              <div className="mt-5 max-w-xl sm:mt-6">
-                <SearchBar targetPath="/jobs" />
+              <div className="mt-5 max-w-2xl sm:mt-6">
+                <SearchBar targetPath="/jobs" stacked />
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
@@ -500,7 +500,7 @@ export default async function HomePage() {
             {/* Accès rapides — les 6 portes d'entrée historiques, regroupées. */}
             <nav
               aria-label="Accès rapides"
-              className="rounded-2xl border border-line bg-white/85 p-3 shadow-xl shadow-primary/5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 sm:p-4"
+              className="min-w-0 rounded-2xl border border-line bg-white/85 p-3 shadow-xl shadow-primary/5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 sm:p-4"
             >
               <p className="px-1 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-black/50 dark:text-slate-400">
                 Accès rapides
