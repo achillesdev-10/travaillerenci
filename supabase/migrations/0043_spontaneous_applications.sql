@@ -40,4 +40,11 @@ CREATE INDEX IF NOT EXISTS spontaneous_applications_status_idx
 
 ALTER TABLE public.spontaneous_applications ENABLE ROW LEVEL SECURITY;
 
+-- Privilèges applicatifs : service_role uniquement.
+-- La migration 0038 (GRANT ON ALL TABLES) ne couvre que les tables existantes
+-- à son passage : cette table étant créée après, elle doit recevoir ses droits
+-- explicitement. Aucun GRANT à anon/authenticated : RLS sans policy pour eux.
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON public.spontaneous_applications TO service_role;
+
 COMMIT;
