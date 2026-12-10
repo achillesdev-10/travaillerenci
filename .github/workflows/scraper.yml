@@ -16,10 +16,12 @@ jobs:
   scrape-content:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # Timeout de sécurité : avec le circuit breaker sur quota IA, un run
-    # complet ne devrait jamais dépasser ~15 min. 30 min = filet de sécurité
-    # pour éviter qu'un run bloqué tourne inutilement longtemps.
-    timeout-minutes: 30
+    # Le scraping des contenus et celui des concours sont désormais deux jobs
+    # SÉPARÉS (voir plus bas) : un run lent ne peut plus annuler l'autre ni
+    # faire dépasser la limite globale de 30 min. Chaque job dispose de son
+    # propre budget de 45 min, largement au-dessus du timeout interne
+    # (SCRAPER_MAX_DURATION_SECONDS = 900 s).
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -74,6 +76,35 @@ jobs:
           set -euo pipefail
           # SCRAPER_SITES (variable de repo) est optionnelle : défaut = educarriere,emploici,boursedetude
           python scraper/scraper.py --max-per-site 15 ${SCRAPER_SITES:+--sites "$SCRAPER_SITES"}
+
+  # ==========================================================================
+  # Scraping des concours — job SÉPARÉ du scraping des offres.
+  # Avant, les deux étapes partageaient un seul job plafonné à 30 min :
+  # un run lent des concours consommait le budget restant et faisait
+  # annuler toute l'étape (conclusion « cancelled », timeout GitHub).
+  # Ici chaque job a son propre budget ; les deux tournent en parallèle.
+  # ==========================================================================
+  scrape-exams:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f scraper/requirements.txt ]; then
+            pip install -r scraper/requirements.txt
+          fi
 
       - name: Run exam scraper (module Concours — sources officielles)
         env:

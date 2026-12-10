@@ -21,10 +21,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install postgresql-client
+      - name: Install postgresql-client (dernière version, compatible Supabase)
         run: |
+          set -euo pipefail
+          # Le client `postgresql-client` fourni par Ubuntu est souvent plus
+          # ANCIEN que le serveur Supabase (Postgres 17+). pg_dump refuse alors
+          # de travailler (« server version mismatch ») et la sauvegarde
+          # échoue en quelques secondes. On installe donc le client depuis le
+          # dépôt officiel PostgreSQL (PGDG), qui reste compatible avec les
+          # serveurs plus anciens.
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client gpg
+          # Installer explicitement PG 17 : dump d'un serveur 17 (ou 15/16).
+          # Gérer aussi les runners plus anciens via le fallback ci-dessous.
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 gpg \
+            || sudo apt-get install -y --no-install-recommends postgresql-client gpg
+          pg_dump --version
 
       - name: Dump de la base (pg_dump, format custom)
         env:
@@ -33,13 +51,30 @@ jobs:
           # pas de set -x, pas d'echo, pg_dump la lit depuis une variable.
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
+          set -euo pipefail
+
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then
+            echo "::error::Le secret SUPABASE_DB_URL est vide ou non configuré."
+            exit 1
+          fi
+
+          # Supabase impose TLS. On force sslmode=require si le secret ne le
+          # précise pas déjà (le Session pooler refuse les connexions non SSL).
+          DB_URL="$SUPABASE_DB_URL"
+          case "$DB_URL" in
+            *sslmode=*) ;;
+            *\?*) DB_URL="${DB_URL}&sslmode=require" ;;
+            *)    DB_URL="${DB_URL}?sslmode=require" ;;
+          esac
+
           # Format custom (-Fc) : restaurable avec pg_restore, compressé.
           # --no-owner / --no-privileges : la structure reste portable vers
           # un projet de test (rôles inexistants).
           # --exclude-table-data : garde la structure (CREATE TABLE) mais pas
           # les données des tables volumineuses et peu utiles.
           readonly DUMP_FILE="backup-$(date -u +%Y%m%d).dump"
-          pg_dump "$SUPABASE_DB_URL" \
+          echo "pg_dump version : $(pg_dump --version)"
+          if ! pg_dump "$DB_URL" \
             --format=custom \
             --no-owner \
             --no-privileges \
@@ -47,7 +82,11 @@ jobs:
             --exclude-table-data=public.analytics_events \
             --exclude-table-data=public.alert_digest_log \
             --exclude-table-data=public.scraper_logs \
-            --file="$DUMP_FILE"
+            --file="$DUMP_FILE"; then
+            echo "::error::pg_dump a échoué. Vérifier que SUPABASE_DB_URL pointe vers le Session pooler (port 5432, IPv4) et que le mot de passe est correct/encodé."
+            exit 1
+          fi
+          test -s "$DUMP_FILE"
           echo "DUMP_FILE=$DUMP_FILE" >> "$GITHUB_ENV"
 
       - name: Chiffrement du dump (GPG symétrique AES256)
