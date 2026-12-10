@@ -15,6 +15,23 @@ export const revalidate = 86400; // 24 h
 // NEXT_PUBLIC_SITE_URL quand le domaine sera actif.
 const BASE_URL = getSiteUrl();
 
+/** Date valide ou repli (évite `<lastmod>Invalid Date</lastmod>`). */
+function safeDate(...values: Array<string | null | undefined>): Date {
+  for (const value of values) {
+    if (!value) continue;
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date();
+}
+
+/** Slug/identifiant utilisable (écarte null, undefined et chaînes vides). */
+function validSlug(value: unknown): string | null {
+  const slug = typeof value === 'string' ? value.trim() : '';
+  if (!slug || slug === 'undefined' || slug === 'null') return null;
+  return slug;
+}
+
 const STATIC_ROUTES = [
   '',
   '/jobs',
@@ -102,63 +119,87 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const examEntries: MetadataRoute.Sitemap =
     examRes.status === 'fulfilled'
-      ? examRes.value.rows.map((exam) => ({
+      ? examRes.value.rows.flatMap((exam) => {
           // URL SEO descriptive (slug) — les URLs legacy par ID redirigent en 308.
-          url: `${BASE_URL}/concours/${exam.slug || exam.id}`,
-          lastModified: new Date(exam.updated_at || exam.created_at),
-          changeFrequency: 'daily',
-          priority: 0.8,
-        }))
+          const slug = validSlug(exam.slug) ?? validSlug(exam.id);
+          if (!slug) return [];
+          return [{
+            url: `${BASE_URL}/concours/${slug}`,
+            lastModified: safeDate(exam.updated_at, exam.created_at),
+            changeFrequency: 'daily' as const,
+            priority: 0.8,
+          }];
+        })
       : [];
 
   const jobEntries: MetadataRoute.Sitemap =
     jobRes.status === 'fulfilled'
-      ? jobRes.value.rows.map((job) => ({
-          url: `${BASE_URL}/jobs/${job.id}`,
-          lastModified: new Date(job.updated_at || job.created_at),
-          changeFrequency: 'daily',
-          priority: 0.7,
-        }))
+      ? jobRes.value.rows.flatMap((job) => {
+          const id = validSlug(job.id);
+          if (!id) return [];
+          return [{
+            url: `${BASE_URL}/jobs/${id}`,
+            lastModified: safeDate(job.updated_at, job.created_at),
+            changeFrequency: 'daily' as const,
+            priority: 0.7,
+          }];
+        })
       : [];
 
   const bourseEntries: MetadataRoute.Sitemap =
     bourseRes.status === 'fulfilled'
-      ? bourseRes.value.rows.map((bourse) => ({
-          url: `${BASE_URL}/bourses/${bourse.id}`,
-          lastModified: new Date(bourse.updated_at || bourse.created_at),
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        }))
+      ? bourseRes.value.rows.flatMap((bourse) => {
+          const id = validSlug(bourse.id);
+          if (!id) return [];
+          return [{
+            url: `${BASE_URL}/bourses/${id}`,
+            lastModified: safeDate(bourse.updated_at, bourse.created_at),
+            changeFrequency: 'weekly' as const,
+            priority: 0.6,
+          }];
+        })
       : [];
 
   const blogEntries: MetadataRoute.Sitemap =
     blogRes.status === 'fulfilled'
-      ? blogRes.value.rows.map((post) => ({
-          url: `${BASE_URL}/blog/${post.slug}`,
-          lastModified: new Date(post.updated_at || post.created_at),
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        }))
+      ? blogRes.value.rows.flatMap((post) => {
+          const slug = validSlug(post.slug) ?? validSlug(post.id);
+          if (!slug) return [];
+          return [{
+            url: `${BASE_URL}/blog/${slug}`,
+            lastModified: safeDate(post.updated_at, post.created_at),
+            changeFrequency: 'weekly' as const,
+            priority: 0.6,
+          }];
+        })
       : [];
 
   const actualitesEntries: MetadataRoute.Sitemap =
     actualitesRes.status === 'fulfilled'
-      ? actualitesRes.value.rows.map((article) => ({
-          url: `${BASE_URL}/actualites/${article.slug}`,
-          lastModified: new Date(article.updated_at || article.created_at),
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        }))
+      ? actualitesRes.value.rows.flatMap((article) => {
+          const slug = validSlug(article.slug) ?? validSlug(article.id);
+          if (!slug) return [];
+          return [{
+            url: `${BASE_URL}/actualites/${slug}`,
+            lastModified: safeDate(article.updated_at, article.created_at),
+            changeFrequency: 'weekly' as const,
+            priority: 0.6,
+          }];
+        })
       : [];
 
   const entreprendreEntries: MetadataRoute.Sitemap =
     entreprendreRes.status === 'fulfilled'
-      ? entreprendreRes.value.rows.map((article) => ({
-          url: `${BASE_URL}/entreprendre/${article.slug}`,
-          lastModified: new Date(article.updated_at || article.created_at),
-          changeFrequency: 'weekly' as const,
-          priority: 0.7,
-        }))
+      ? entreprendreRes.value.rows.flatMap((article) => {
+          const slug = validSlug(article.slug) ?? validSlug(article.id);
+          if (!slug) return [];
+          return [{
+            url: `${BASE_URL}/entreprendre/${slug}`,
+            lastModified: safeDate(article.updated_at, article.created_at),
+            changeFrequency: 'weekly' as const,
+            priority: 0.7,
+          }];
+        })
       : [];
 
   // Pages d'atterrissage SEO offres (villes / métiers / combinaisons) :
@@ -173,7 +214,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         }))
       : [];
 
-  return [
+  const allEntries: MetadataRoute.Sitemap = [
     ...staticEntries,
     ...categoryEntries,
     ...diplomaEntries,
@@ -185,4 +226,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...entreprendreEntries,
     ...seoLandingEntries,
   ];
+
+  // Dédoublonnage défensif : une même URL ne doit apparaître qu'une fois,
+  // sinon Google ignore l'ensemble des entrées dupliquées.
+  const seen = new Set<string>();
+  return allEntries.filter((entry) => {
+    if (!entry.url || seen.has(entry.url)) return false;
+    seen.add(entry.url);
+    return true;
+  });
 }
