@@ -261,7 +261,11 @@ def run_scraping_pipeline(
         if len(items_to_enrich) > 1:
             logger.info(f"  🤖 Batch IA : {len(items_to_enrich)} contenus à enrichir")
             try:
-                enricher.enrich_batch(items_to_enrich, batch_size=5)
+                enricher.enrich_batch(
+                    items_to_enrich,
+                    batch_size=5,
+                    deadline=run_start + _MAX_DURATION,
+                )
             except Exception as exc:
                 logger.warning(f"  ⚠ Échec batch, repli individuel : {exc}")
                 for idx, item in enumerate(items_to_enrich):
@@ -409,11 +413,11 @@ def run_scraping_pipeline(
             if auto_published:
                 logger.info(f"   ⚡ Contenus en attente validés & publiés automatiquement (≥ 21 min) : {auto_published}")
 
-            # Suppression automatique : les offres de plus de 21 jours (deadline
-            # passée ou absente) sont purgées de la base.
+            # Suppression automatique : les offres NON REVUES à la source
+            # depuis plus de 60 jours (deadline passée ou absente) sont purgées.
             purged_old = repo.purge_old_offers()
             if purged_old:
-                logger.info(f"   🗑  Offres supprimées automatiquement (plus de 21 jours) : {purged_old}")
+                logger.info(f"   🗑  Offres supprimées automatiquement (non revues depuis plus de 60 jours) : {purged_old}")
 
             st = repo.stats()
     except Exception as exc:
@@ -472,7 +476,7 @@ def run_maintenance() -> int:
     """
     Tâche de maintenance automatique, SANS scraping :
       • publication des contenus en attente depuis ≥ 21 minutes
-      • suppression des offres âgées de plus de 21 jours
+      • suppression des offres non revues à la source depuis plus de 60 jours
       • expiration des offres dont la deadline est dépassée
       • suppression des concours dont l'information a plus de 5 semaines
 
@@ -503,7 +507,7 @@ def run_maintenance() -> int:
     if auto_published:
         logger.info(f"⚡ {auto_published} contenu(s) en attente publié(s) automatiquement (≥ 21 min).")
     if purged_old:
-        logger.info(f"🗑  {purged_old} offre(s) supprimée(s) automatiquement (plus de 21 jours).")
+        logger.info(f"🗑  {purged_old} offre(s) supprimée(s) automatiquement (non revues depuis plus de 60 jours).")
     if expired:
         logger.info(f"⏰ {expired} contenu(s) expiré(s) (deadline dépassée).")
     if exam_auto_published:
@@ -551,7 +555,7 @@ def main():
     parser.add_argument(
         "--maintenance-only",
         action="store_true",
-        help="Sans scraping : publie les contenus en attente (≥ 21 min), supprime les offres de plus de 21 jours, expire les deadlines dépassées, puis quitte",
+        help="Sans scraping : publie les contenus en attente (≥ 21 min), supprime les offres non revues depuis plus de 60 jours, expire les deadlines dépassées, puis quitte",
     )
     parser.add_argument("--schedule", type=str, choices=["hourly", "6h", "daily"], help="Lancer via le scheduler")
     args = parser.parse_args()

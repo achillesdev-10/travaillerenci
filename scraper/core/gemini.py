@@ -127,12 +127,22 @@ class GeminiEnricher(_GeminiClient):
     # ------------------------------------------------------------------
     # Batch enrichment : regroupe plusieurs items en un seul appel API
     # ------------------------------------------------------------------
-    def enrich_batch(self, items: List[ContentItem], batch_size: int = 5) -> List[ContentItem]:
+    def enrich_batch(
+        self,
+        items: List[ContentItem],
+        batch_size: int = 5,
+        deadline: float | None = None,
+    ) -> List[ContentItem]:
         """Enrichit un lot d'items en un seul appel Gemini (ou par batches).
 
         Réduit la latence totale et le nombre de requêtes API en regroupant
         plusieurs offres dans un seul prompt. Chaque item est enrichi
         individuellement si le batch échoue.
+
+        `deadline` (timestamp `time.time()`) borne la durée totale : dès
+        qu'elle est dépassée, les items restants passent en heuristiques
+        locales au lieu de continuer les appels API. Évite qu'un run lent
+        (quota, retries) bloque le job GitHub jusqu'au timeout.
 
         Retourne la liste des items enrichis (certains peuvent ne pas avoir
         été enrichis en cas d'erreur sur leur batch).
@@ -143,8 +153,20 @@ class GeminiEnricher(_GeminiClient):
             # Pas d'IA disponible → heuristiques pour tous
             return [self._apply_heuristics(item) for item in items]
 
+        def _timed_out() -> bool:
+            return deadline is not None and time.time() > deadline
+
         results: List[ContentItem] = []
         for i in range(0, len(items), batch_size):
+            if _timed_out():
+                remaining = items[i:]
+                logger.warning(
+                    f"⏰ Budget d'enrichissement dépassé — heuristiques locales "
+                    f"pour {len(remaining)} contenu(s) restant(s)."
+                )
+                results.extend(self._apply_heuristics(item) for item in remaining)
+                break
+
             batch = items[i:i + batch_size]
             if len(batch) == 1:
                 # Un seul item → enrichissement classique
@@ -157,6 +179,9 @@ class GeminiEnricher(_GeminiClient):
             except Exception as exc:
                 logger.warning(f"⚠ Échec batch Gemini ({len(batch)} items) : {exc} — repli individuel")
                 for idx, item in enumerate(batch):
+                    if _timed_out():
+                        results.append(self._apply_heuristics(item))
+                        continue
                     # Délai inter-requête pour éviter les 429 cascadants
                     # quand le batch échoue et les items sont traités un par un.
                     if idx > 0 and (self.enabled or self.groq.enabled or self.cerebras.enabled):

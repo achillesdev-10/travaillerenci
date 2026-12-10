@@ -1028,8 +1028,9 @@ async function computeAdminDashboardData(pendingReports = 0): Promise<AdminDashb
 
   // Publication automatique (21 min) : si l'admin ne s'est pas connecté, les
   // offres en attente depuis plus de 21 minutes sont validées et publiées.
-  // Suppression automatique (21 jours) : les offres âgées de plus de 21 jours
-  // (deadline passée ou absente) sont purgées de la base.
+  // Suppression automatique (rétention 60 jours) : seules les offres non
+  // revues à la source depuis 60 jours (deadline passée ou absente) sont
+  // purgées ; les offres encore actives sont conservées.
   if (db) {
     try {
       const tables = getTableNames(db);
@@ -1044,11 +1045,15 @@ async function computeAdminDashboardData(pendingReports = 0): Promise<AdminDashb
              WHERE status = 'pending' AND created_at < ?`,
           ).run(nowIso, autoPublishCutoff);
         }
-        if (cols.has("created_at") && cols.has("deadline")) {
-          const purgeCutoff = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000).toISOString();
+        if (cols.has("deadline") && (cols.has("updated_at") || cols.has("created_at"))) {
+          // Rétention : 60 jours depuis la DERNIÈRE FOIS VUE (updated_at),
+          // pas depuis la création. Une offre encore publiée par sa source est
+          // re-scrapée et rafraîchit updated_at — elle n'est donc pas purgée.
+          const purgeCutoff = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
           db.prepare(
             `DELETE FROM "job_offers"
-             WHERE created_at < ? AND (deadline IS NULL OR deadline < ?)`,
+             WHERE COALESCE(updated_at, created_at) < ?
+               AND (deadline IS NULL OR deadline < ?)`,
           ).run(purgeCutoff, nowIso);
         }
       }
@@ -1324,21 +1329,23 @@ async function getAdminDashboardDataFromSupabase(
     // colonne non migrée → sans effet
   }
 
-  // Suppression automatique (21 jours) : les offres de plus de 21 jours avec
-  // deadline passée ou absente sont purgées. Deux requêtes pour éviter les
-  // pièges d'encodage des dates dans `.or()`.
+  // Suppression automatique (rétention 60 jours) : seules les offres qui
+  // n'ont pas été revues à la source depuis 60 jours (updated_at) et dont la
+  // deadline est absente/passée sont purgées. Les offres encore actives sont
+  // conservées — c'est ce qui évite la chute brutale de l'inventaire.
+  // Deux requêtes pour éviter les pièges d'encodage des dates dans `.or()`.
   try {
     const nowIso = new Date().toISOString();
-    const purgeCutoff = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000).toISOString();
+    const purgeCutoff = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
     await supabase
       .from("job_offers")
       .delete()
-      .lt("created_at", purgeCutoff)
+      .lt("updated_at", purgeCutoff)
       .is("deadline", null);
     await supabase
       .from("job_offers")
       .delete()
-      .lt("created_at", purgeCutoff)
+      .lt("updated_at", purgeCutoff)
       .lt("deadline", nowIso);
   } catch {
     // colonne non migrée → sans effet

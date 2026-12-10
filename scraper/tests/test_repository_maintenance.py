@@ -9,9 +9,10 @@
     1. `auto_publish_pending()` : les contenus restés en 'pending' depuis plus
        de 21 minutes sont validés (status='published', is_verified=1) — même
        quand l'admin ne se connecte pas.
-    2. `purge_old_offers()` : les offres âgées de plus de 21 jours avec
-       deadline passée OU absente sont supprimées ; une offre avec une
-       deadline encore dans le futur est conservée.
+    2. `purge_old_offers()` : les offres NON REVUES à la source depuis plus
+       de 60 jours (updated_at) avec deadline passée OU absente sont
+       supprimées ; une offre avec une deadline encore dans le futur, ou
+       revue récemment, est conservée.
 
   Usage :  python scraper/tests/test_repository_maintenance.py
 ===============================================================================
@@ -103,25 +104,41 @@ def test_auto_publish_keeps_manual_moderation_window():
             assert row["is_verified"] == 0
 
 
-def test_purge_after_21_days():
+def set_last_seen(repo: JobRepository, title: str, when: datetime) -> None:
+    """Fixe created_at ET updated_at : updated_at = dernière fois vue."""
+    repo.conn.execute(
+        "UPDATE job_offers SET created_at = ?, updated_at = ? WHERE title = ?",
+        (when.isoformat(), when.isoformat(), title),
+    )
+
+
+def test_purge_after_60_days():
     with tempfile.TemporaryDirectory() as td:
         with JobRepository(Path(td) / "test.sqlite3") as repo:
-            # Vieille sans deadline : supprimée.
+            # Vieille (non revue depuis 90 j) sans deadline : supprimée.
             repo.upsert(make_item("vieille", "vieille"))
-            set_created_at(repo, "vieille", datetime.now() - timedelta(days=30))
+            set_last_seen(repo, "vieille", datetime.now() - timedelta(days=90))
             # Vieille avec deadline passée : supprimée.
             repo.upsert(make_item("vieille_expiree", "vieille-expiree"))
-            set_created_at(repo, "vieille_expiree", datetime.now() - timedelta(days=30))
+            set_last_seen(repo, "vieille_expiree", datetime.now() - timedelta(days=90))
             repo.conn.execute(
                 "UPDATE job_offers SET deadline = ? WHERE title = 'vieille_expiree'",
                 ((datetime.now() - timedelta(days=1)).isoformat(),),
             )
             # Vieille mais deadline encore dans le futur : CONSERVÉE.
             repo.upsert(make_item("vieille_active", "vieille-active"))
-            set_created_at(repo, "vieille_active", datetime.now() - timedelta(days=30))
+            set_last_seen(repo, "vieille_active", datetime.now() - timedelta(days=90))
             repo.conn.execute(
                 "UPDATE job_offers SET deadline = ? WHERE title = 'vieille_active'",
                 ((datetime.now() + timedelta(days=10)).isoformat(),),
+            )
+            # Créée il y a 90 j mais REVUE récemment : CONSERVÉE (régression
+            # de l'ancienne purge sur created_at qui supprimait des offres
+            # toujours actives).
+            repo.upsert(make_item("revue_recemment", "revue-recemment"))
+            repo.conn.execute(
+                "UPDATE job_offers SET created_at = ? WHERE title = 'revue_recemment'",
+                ((datetime.now() - timedelta(days=90)).isoformat(),),
             )
             # Récente : conservée.
             repo.upsert(make_item("recente", "recente-2"))
@@ -137,21 +154,22 @@ def test_purge_after_21_days():
             assert "vieille" not in remaining
             assert "vieille_expiree" not in remaining
             assert "vieille_active" in remaining, "deadline future = offre conservée"
+            assert "revue_recemment" in remaining, "updated_at récent = offre conservée"
             assert "recente" in remaining
 
 
 def test_purge_respects_age_threshold():
-    """Une offre de 20 jours ne doit pas être supprimée (seuil : 21 jours)."""
+    """Une offre de 40 jours (non revue) ne doit pas être supprimée (seuil : 60 j)."""
     with tempfile.TemporaryDirectory() as td:
         with JobRepository(Path(td) / "test.sqlite3") as repo:
-            repo.upsert(make_item("vingt_jours", "vingt"))
-            set_created_at(repo, "vingt_jours", datetime.now() - timedelta(days=20))
+            repo.upsert(make_item("quarante_jours", "quarante"))
+            set_last_seen(repo, "quarante_jours", datetime.now() - timedelta(days=40))
 
             n = repo.purge_old_offers()
 
-            assert n == 0, "aucune suppression avant 21 jours"
+            assert n == 0, "aucune suppression avant 60 jours"
             row = repo.conn.execute(
-                "SELECT COUNT(*) AS n FROM job_offers WHERE title = 'vingt_jours'"
+                "SELECT COUNT(*) AS n FROM job_offers WHERE title = 'quarante_jours'"
             ).fetchone()
             assert row["n"] == 1
 

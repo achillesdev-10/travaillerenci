@@ -377,6 +377,11 @@ class JobRepository:
                 "seo_description": item.seo_description,
                 "seo_keywords": item.seo_keywords,
                 "slug": item.slug,
+                # `updated_at` = « dernière fois vue à la source ». Il est
+                # rafraîchi à chaque re-scrape : la purge de rétention s'appuie
+                # dessus (et non sur created_at) pour ne jamais supprimer une
+                # offre encore publiée par sa source.
+                "updated_at": datetime.now().isoformat(),
             }
 
             if existing:
@@ -466,19 +471,30 @@ class JobRepository:
                 _log_warning(f"Échec auto-publication Supabase : {exc}")
         return count
 
-    def purge_old_offers(self, max_age_days: int = 21) -> int:
+    def purge_old_offers(self, max_age_days: int = 60) -> int:
         """
-        Suppression AUTOMATIQUE des offres âgées de plus de `max_age_days`
-        jours. Une offre dont la date limite (deadline) est encore dans le
-        futur est conservée, même si elle a plus de 21 jours : on ne supprime
-        jamais une annonce toujours active.
+        Suppression AUTOMATIQUE des offres qui n'ont PAS été revues à la source
+        depuis plus de `max_age_days` jours (défaut : 60).
+
+        La date de référence est `updated_at` (« dernière fois vue ») et non
+        `created_at` : tant qu'une annonce reste publiée par son site source,
+        chaque re-scrape rafraîchit `updated_at` et l'offre est conservée.
+        Une offre avec une date limite encore dans le futur est également
+        toujours conservée.
+
+        Historique : la purge se basait sur `created_at` avec un seuil de
+        21 jours, ce qui supprimait des offres toujours actives et faisait
+        chuter le nombre d'offres disponibles (≈ 400 → 200) dès que le
+        scraping prenait du retard. Le seuil de 60 jours + `updated_at`
+        stabilise l'inventaire.
         """
         assert self.conn is not None
         now = datetime.now().isoformat()
         cutoff = (datetime.now() - timedelta(days=max_age_days)).isoformat()
         cur = self.conn.execute(
             "DELETE FROM job_offers "
-            "WHERE created_at < ? AND (deadline IS NULL OR deadline < ?)",
+            "WHERE COALESCE(updated_at, created_at) < ? "
+            "AND (deadline IS NULL OR deadline < ?)",
             (cutoff, now),
         )
         self.conn.commit()
@@ -490,7 +506,7 @@ class JobRepository:
                 resp = (
                     self.supabase.table("job_offers")
                     .delete()
-                    .lt("created_at", cutoff)
+                    .lt("updated_at", cutoff)
                     .is_("deadline", None)
                     .execute()
                 )
@@ -498,7 +514,7 @@ class JobRepository:
                 resp = (
                     self.supabase.table("job_offers")
                     .delete()
-                    .lt("created_at", cutoff)
+                    .lt("updated_at", cutoff)
                     .lt("deadline", now)
                     .execute()
                 )
